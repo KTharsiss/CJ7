@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "CEJ Local",
+  "version": "0.1.0",
+  "description": "Rellena el formulario del CEJ y envía el reporte a tu interfaz local. El CAPTCHA y la verificación los haces tú.",
+  "permissions": ["storage"],
+  "host_permissions": ["http://127.0.0.1:8000/*", "https://cej.pj.gob.pe/cej/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    { "matches": ["https://cej.pj.gob.pe/cej/forms/*"], "js": ["cej.js"], "run_at": "document_idle" },
+    { "matches": ["http://127.0.0.1:8000/*"], "js": ["bridge.js"], "run_at": "document_start" }
+  ]
+}

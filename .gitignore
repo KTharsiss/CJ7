@@ -1,0 +1,18 @@
+# Datos reales de expedientes (información de terceros): no se suben
+salida/
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# Versiones anteriores del Excel de ejemplo (queda la última)
+modelo_datos_ejemplo.xlsx
+modelo_datos_ejemplo_v2.xlsx
+modelo_datos_ejemplo_v3.xlsx
+
+# Secretos
+.env
+*.pem
