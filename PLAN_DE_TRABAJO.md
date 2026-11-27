@@ -8,7 +8,9 @@ Los plazos son estimaciones y se ajustan al cerrar la Fase 0.
 | Rol | Persona | Se encarga de | Carpetas propias |
 |---|---|---|---|
 | **A** | Choto | Backend y datos | `backend/`, `migraciones/`, `infra/` |
-| **B** | Lian | Extensión y web | `extension/`, `web/` |
+| **B** | Lian | Web | `web/` (y `extension/` como herramienta de pruebas hasta que exista la API) |
+
+**Arquitectura (27/11/2026):** la consulta al CEJ la hace el servidor con un navegador automatizado; la web solo manda la petición y muestra el CAPTCHA que el abogado escribe. La extensión deja de ser parte del producto.
 
 Nadie edita las carpetas del otro. Se coordinan por el contrato de la API (`backend/openapi.yaml`, lo edita A).
 
@@ -36,7 +38,8 @@ Cada abogado carga sus expedientes una vez. Cada mañana la plataforma los actua
 - [ ] Verificar los selectores del formulario del CEJ con `--inspect`.
 - [ ] Capturar 20 reportes reales y entregárselos a Choto por un canal privado.
 - [ ] Medir el tiempo humano por captcha y por expediente.
-- [ ] Confirmar cómo se cambia de página (1, 2, 3, 4) desde la extensión y si el número del recuadro es estable.
+- [x] Confirmar cómo se cambia de página y si el número del recuadro es estable. *Resuelto con los HTML guardados: el paginador es del navegador, los 138 actos vienen en un solo HTML; el número 1 es el acto más reciente y cambia al llegar actos nuevos (ver SDD 3.1).*
+- [ ] Probar desde un servidor (nube o equivalente) si el CEJ bloquea la consulta automatizada. Es la prueba que decide si la arquitectura funciona.
 
 **Puerta 1:** el parser acierta en el 95 % o más de los reportes reales.
 
@@ -48,9 +51,8 @@ Cada abogado carga sus expedientes una vez. Cada mañana la plataforma los actua
 - [ ] Repositorio con CI (pruebas en cada pull request).
 
 **Lian (B)**
-- [ ] Maqueta de la web contra un mock generado del contrato.
-- [ ] Vinculación de la extensión con un token de dispositivo.
-- [ ] Esqueleto de `web/` y `extension/`.
+- [ ] Cambiar el mock de la web por llamadas reales cuando exista `backend/openapi.yaml`, y revisar los tipos junto con Choto.
+- [x] Esqueleto de `web/` (React + Vite + TypeScript) con mock de datos, ya en `main`.
 
 **Puerta 2:** contrato congelado. Los cambios posteriores se acuerdan entre los dos.
 
@@ -59,13 +61,13 @@ Cada abogado carga sus expedientes una vez. Cada mañana la plataforma los actua
 **Choto (A)**
 - [ ] Endpoints de expedientes: alta por código, carga por CSV, detalle, editar alias/cliente/etiquetas, borrar.
 - [ ] Planificador de la mañana: marca todos los expedientes como pendientes a una hora fija.
-- [ ] Cola de trabajo y endpoints `/ext/*` para la extensión.
+- [ ] Worker de consulta al CEJ (navegador automatizado, basado en `cej_consulta.py`), cola de trabajo y endpoints de actualización (`/actualizaciones`). *Propuesto para Choto; confirmar (decisión 8).*
 - [ ] Procesador de reportes: parsea, compara huellas y crea novedades. La primera consulta fija la línea base.
 
 **Lian (B)**
-- [ ] Extensión: pide el siguiente expediente, abre el CEJ, rellena y sube la imagen del captcha.
-- [ ] Extensión: recorre las páginas del paginador y devuelve el HTML.
-- [ ] Pantalla de captcha con foco automático y progreso en vivo.
+- [ ] Pantalla de captcha con foco automático y progreso en vivo (hoy con mock; pasa a eventos del servidor).
+- [ ] Bloquear «Actualizar ahora» si el plan venció.
+- [ ] Carga de expedientes por CSV, registro y recuperación de contraseña.
 - [ ] Panel "Mis expedientes": lista, filtros y búsqueda.
 
 **Puerta 3:** primera actualización de punta a punta con un expediente real.
@@ -82,7 +84,7 @@ Cada abogado carga sus expedientes una vez. Cada mañana la plataforma los actua
 - [ ] Bandeja de novedades con marca de leída.
 - [ ] Detalle del expediente con línea de tiempo de actos.
 - [ ] Pantallas de configuración y de plan.
-- [ ] Pruebas de punta a punta y empaquetado de la extensión.
+- [ ] Pruebas de punta a punta de la web.
 
 **Puerta 4:** piloto con 3 abogados y unos 100 expedientes durante 2 semanas.
 
@@ -97,17 +99,21 @@ Cada abogado carga sus expedientes una vez. Cada mañana la plataforma los actua
 
 | # | Decisión | Quién | Para cuándo | Afecta a |
 |---|---|---|---|---|
-| 1 | Quién resuelve el captcha cada mañana: cada abogado el suyo o un operador | Ambos | Antes de la semana 4 | Flujo, pantalla de captcha |
+| 1 | ~~Quién resuelve el captcha~~ **Resuelto 27/11:** lo escribe el abogado en la web | Lian | — | Pantalla de captcha |
 | 2 | Cobro de los planes: registrar `plan_vence` a mano o integrar pasarela de pago | Choto | Antes de la semana 7 | Backend, puede sumar 1–2 semanas |
 | 3 | Dónde se aloja (AWS, Google Cloud u otro) | Choto | Antes de la semana 7 | Infraestructura |
 | 4 | Revisión legal de los términos de uso del CEJ | Ambos | Antes del piloto | Lanzamiento |
-| 5 | Actualizar el SDD al modelo de 5 tablas (quitar estudios, rondas, roles) | Lian | Semana 1 | Documentación |
+| 5 | ~~Actualizar el SDD al modelo de 5 tablas~~ **Hecho 27/11** (`SDD.md`, versión 3) | Lian | — | Documentación |
+| 6 | Qué hacer si el CEJ muestra la verificación de Radware en el servidor: solo pausar y avisar, o dar al abogado alguna vía para completarla | Ambos | Tras la prueba de bloqueo de la Fase 0 | Flujo, worker |
+| 7 | Regla de identidad del acto: `modelo_datos.md` usa `UNIQUE(expediente_id, numero)`, pero `numero` cambia al llegar actos nuevos; propuesta: identidad por huella de contenido (SDD 8) | Ambos | Al cerrar la Fase 0 | Esquema, detección de novedades |
+| 8 | Quién construye el worker de consulta (propuesto: Choto) y qué se hace con `extension/` cuando exista la API | Ambos | Antes de la semana 4 | Backend, repositorio |
 
 ## Riesgos principales
+- **Radware bloquea al servidor.** Un servidor en la nube es más fácil de bloquear que el navegador de una persona. Se prueba en la Fase 0, antes de construir el worker.
 - **El CEJ cambia su HTML o endurece la verificación.** Se guarda el HTML crudo y se alerta por `error_parser`.
 - **El tiempo humano por captcha no escala.** Se mide en la Fase 0 antes de comprometer fechas.
 - **Fuga de datos entre abogados.** Pruebas automáticas de acceso cruzado desde la semana 3.
-- **Objeción legal al uso automatizado del CEJ.** Una persona interviene en cada consulta y se revisan los términos antes del piloto.
+- **Objeción legal al uso automatizado del CEJ.** Una persona (el abogado) interviene en cada consulta y se revisan los términos antes del piloto.
 
 ## Definición de terminado (por tarea)
 1. Funciona en el entorno local de la otra persona.
