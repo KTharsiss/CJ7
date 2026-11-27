@@ -1,0 +1,32 @@
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { api } from "./api/client";
+import type { Usuario } from "./api/types";
+
+interface Auth {
+  usuario: Usuario | null;
+  listo: boolean;
+  entrar: (email: string, clave: string) => Promise<void>;
+  salir: () => Promise<void>;
+}
+
+const Ctx = createContext<Auth | null>(null);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [usuario, setUsuario] = useState<Usuario | null>(null);
+  const [listo, setListo] = useState(false);
+
+  useEffect(() => {
+    api.sesion().then(setUsuario).finally(() => setListo(true));
+  }, []);
+
+  const entrar = async (email: string, clave: string) => setUsuario(await api.login(email, clave));
+  const salir = async () => { await api.logout(); setUsuario(null); };
+
+  return <Ctx.Provider value={{ usuario, listo, entrar, salir }}>{children}</Ctx.Provider>;
+}
+
+export function useAuth(): Auth {
+  const c = useContext(Ctx);
+  if (!c) throw new Error("useAuth fuera de AuthProvider");
+  return c;
+}
