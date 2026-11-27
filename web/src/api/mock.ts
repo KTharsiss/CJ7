@@ -10,6 +10,14 @@ const usuario: Usuario = {
   plan: "Individual", plan_vence: "2027-01-31", activo: true,
 };
 
+// Datos reales opcionales: `python web/scripts/generar_datos_reales.py` crea datos-reales.local.json
+// (ignorado por git, contiene datos de terceros). Si existe, reemplaza al expediente 1 de ejemplo.
+interface Real { codigo: string; organo: string; juez: string; estado: string; etapa: string; demandante: string; demandado: string;
+  actos: Omit<Acto, "id" | "expediente_id" | "nuevo">[] }
+const real: Real | undefined = Object.values(
+  import.meta.glob<Real[]>("./datos-reales.local.json", { eager: true, import: "default" }),
+)[0]?.[0];
+
 const expedientes: Expediente[] = [
   { id: 1, codigo: "00376-2016-0-1706-JR-CO-08", organo: "8.º Juzgado Comercial de Lima", juez: "Salazar Ramos, Carmen",
     estado: "En trámite", etapa: "Ejecución", demandante: "Banco Andino S.A.", demandado: "Inversiones Pardo S.A.C.",
@@ -74,9 +82,16 @@ function actosDe(id: number, n: number, nuevos: number): Acto[] {
   });
 }
 
+if (real) {
+  Object.assign(expedientes[0], {
+    codigo: real.codigo, organo: real.organo, juez: real.juez, estado: real.estado, etapa: real.etapa,
+    demandante: real.demandante, demandado: real.demandado, alias: "Ejecución de garantías", cliente: real.demandante,
+  });
+}
+
 let novedades: Novedad[] = [
   { id: 1, expediente_id: 1, tipo: "acto_nuevo", acto_id: 1000, detalle: "Nuevo acto: AUTO, resolución CINCUENTA Y CUATRO", leida: false, creada_en: hace(95) },
-  { id: 2, expediente_id: 1, tipo: "cambio_juez", acto_id: null, detalle: "Juez: de «Rivas León, Marta» a «Salazar Ramos, Carmen»", leida: false, creada_en: hace(95) },
+  { id: 2, expediente_id: 1, tipo: "cambio_juez", acto_id: null, detalle: `Juez: de «Rivas León, Marta» a «${real?.juez ?? "Salazar Ramos, Carmen"}»`, leida: false, creada_en: hace(95) },
   { id: 3, expediente_id: 2, tipo: "acto_nuevo", acto_id: 2000, detalle: "Nuevo acto: DECRETO, resolución SIETE", leida: false, creada_en: hace(96) },
   { id: 4, expediente_id: 4, tipo: "cambio_etapa", acto_id: null, detalle: "Etapa: de «Probatoria» a «Sentencia»", leida: false, creada_en: hace(97) },
   { id: 5, expediente_id: 3, tipo: "acto_nuevo", acto_id: 3000, detalle: "Nuevo acto: AUTO, resolución NUEVE", leida: true, creada_en: hace(60 * 26) },
@@ -128,10 +143,13 @@ export const mock = {
     await pausa();
     const e = conConteo().find((x) => x.id === id);
     if (!e) throw new Error("No encontramos ese expediente.");
-    const n = id === 1 ? 138 : 12 + id;
+    const n = id === 1 ? (real?.actos.length ?? 138) : 12 + id;
     const nuevos = novedades.filter((x) => x.expediente_id === id && x.tipo === "acto_nuevo" && !x.leida).length;
+    const actos = id === 1 && real
+      ? real.actos.map((a, i): Acto => ({ ...a, id: 1000 + i, expediente_id: 1, nuevo: i < nuevos }))
+      : actosDe(id, n, nuevos);
     return copia({
-      ...e, actos: actosDe(id, n, nuevos),
+      ...e, actos,
       consultas: [
         { id: 1, inicio: e.ultima_consulta ?? hace(1), resultado: "ok", actos_encontrados: n },
         { id: 2, inicio: hace(60 * 24 + 95), resultado: "captcha_fallido", actos_encontrados: 0 },

@@ -100,7 +100,11 @@ function Contenido({ e, recargar }: { e: ExpedienteDetalle; recargar: () => void
   );
 }
 
+const LARGO_SUMILLA = 320;
+
 function ActoItem({ a }: { a: Acto }) {
+  const [abierta, setAbierta] = useState(false);
+  const larga = a.sumilla.length > LARGO_SUMILLA;
   const f = a.fecha_resolucion ? `Resolución del ${fecha(a.fecha_resolucion)}` : a.proveido ? `Ingreso, proveído ${fecha(a.proveido)}` : "";
   return (
     <li className={`acto ${a.nuevo ? "acto-nuevo" : ""}`}>
@@ -110,7 +114,16 @@ function ActoItem({ a }: { a: Acto }) {
         {a.nuevo && <span className="tag tag-nuevo">Nuevo</span>}
       </div>
       <div className="acto-meta">{[f, a.tipo_notificacion, a.fojas && `${a.fojas} fojas`].filter(Boolean).join(" · ")}</div>
-      {a.sumilla ? <p className="acto-sum">{a.sumilla}</p> : <p className="acto-sum vacia">Sin sumilla.</p>}
+      {a.sumilla ? (
+        <>
+          <p className="acto-sum">{larga && !abierta ? a.sumilla.slice(0, LARGO_SUMILLA).trimEnd() + "…" : a.sumilla}</p>
+          {larga && (
+            <button className="btn btn-ghost btn-sm" style={{ marginTop: "0.25rem", marginLeft: "-0.65rem" }} aria-expanded={abierta} onClick={() => setAbierta((v) => !v)}>
+              {abierta ? "Mostrar menos" : "Leer sumilla completa"}
+            </button>
+          )}
+        </>
+      ) : <p className="acto-sum vacia">Sin sumilla.</p>}
     </li>
   );
 }
