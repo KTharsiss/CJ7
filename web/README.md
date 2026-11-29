@@ -2,17 +2,21 @@
 
 ```
 npm install
-npm run dev      # http://localhost:5173, con datos de ejemplo (mock)
+npm run dev        # http://localhost:5173, datos desde PostgreSQL (requiere backend/ en el puerto 8000)
+npm run dev:mock   # sin backend ni base de datos: todo con datos de ejemplo en memoria
 npm run build
 ```
 
-Cualquier correo y una contraseña de 4 o más caracteres entran en la versión de prueba.
+Con `npm run dev`, el login, los expedientes, cuadernos, actos y novedades vienen de `backend/` (ver su README).
+Se entra con un usuario de la tabla `usuario`; los datos de ejemplo traen `abogada@ejemplo.pe` / `demo1234`.
+Con `npm run dev:mock` entra cualquier correo y una contraseña de 4 o más caracteres.
+La actualización con CAPTCHA sigue simulada en ambos modos.
 En el CAPTCHA simulado, escribir `xxxxx` provoca un error para probar el reintento.
 
 ## Estructura
 - `src/api/types.ts`: tipos del contrato (según `modelo_datos.md`).
-- `src/api/mock.ts`: datos de ejemplo en memoria. `src/api/client.ts` es el único punto que usan las pantallas; cuando exista `backend/openapi.yaml` se reemplaza `api = mock` por llamadas HTTP a `/api/v1` (ya hay un proxy en `vite.config.ts` y un helper `http`).
-- `src/pages/`: Login, Novedades (pantalla de entrada), Expedientes, Detalle, Actualizar (CAPTCHA), Configuración y plan.
+- `src/api/http.ts`: llamadas a `/api/v1` (proxy en `vite.config.ts`). `src/api/mock.ts`: datos de ejemplo en memoria. `src/api/client.ts` es el único punto que usan las pantallas y decide cuál usar.
+- `src/pages/`: Login, Novedades (pantalla de entrada), Expedientes, Detalle (datos y cuadernos), CuadernoActos (actos de un cuaderno), Actualizar (CAPTCHA), Configuración y plan.
 - `src/styles/app.css`: tokens y estilos. Contexto de producto en `/PRODUCT.md`.
 
 ## Pendiente

@@ -28,12 +28,26 @@ export interface Expediente {
   ultima_consulta: string | null; // ISO
   estado_sync: EstadoSync;
   novedades_sin_leer: number;
+  cuadernos: number; // cuántos cuadernos tiene en el CEJ (0 si aún no se consultó)
+}
+
+// Un expediente se divide en uno o más cuadernos (principal, cautelar, ...); cada uno con sus actos.
+export interface Cuaderno {
+  id: number;
+  expediente_id: number;
+  codigo: string; // número completo del cuaderno en el CEJ
+  nombre: string;
+  orden: number; // 1, 2, 3...
+  actos: number;
+  actos_nuevos: number;
+  nuevo: boolean; // apareció en la última consulta y no se ha leído la novedad
+  ultimo_movimiento: string | null; // AAAA-MM-DD
 }
 
 export interface Acto {
   id: number;
-  expediente_id: number;
-  numero: number; // posición en el reporte: 1 = más reciente. NO es estable.
+  cuaderno_id: number;
+  numero: number; // posición en el reporte del cuaderno: 1 = más reciente. NO es estable.
   fecha_resolucion: string | null;
   resolucion: string;
   acto: string;
@@ -47,6 +61,7 @@ export interface Acto {
 export type TipoNovedad =
   | "acto_nuevo"
   | "acto_modificado"
+  | "cuaderno_nuevo"
   | "cambio_estado"
   | "cambio_etapa"
   | "cambio_juez";
@@ -56,6 +71,7 @@ export interface Novedad {
   expediente_id: number;
   tipo: TipoNovedad;
   acto_id: number | null;
+  cuaderno_id: number | null;
   detalle: string;
   leida: boolean;
   creada_en: string; // ISO
@@ -65,11 +81,12 @@ export interface Consulta {
   id: number;
   inicio: string;
   resultado: "ok" | "captcha_fallido" | "bloqueado" | "sin_resultados" | "error_parser";
+  cuadernos_leidos: number;
   actos_encontrados: number;
 }
 
-export interface ExpedienteDetalle extends Expediente {
-  actos: Acto[];
+export interface ExpedienteDetalle extends Omit<Expediente, "cuadernos"> {
+  cuadernos: Cuaderno[];
   consultas: Consulta[];
 }
 

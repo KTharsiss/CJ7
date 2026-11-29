@@ -1,7 +1,9 @@
 import { Flag, Plus, RefreshCw, Search } from "lucide-react";
-import { useMemo, useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent, type MouseEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
+import type { Expediente } from "../api/types";
+import ActualizarTodos from "../components/ActualizarTodos";
 import { CargandoLista, ErrorCarga, EstadoSyncTag, Vacio } from "../components/ui";
 import { CODIGO_CEJ, hace } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
@@ -12,10 +14,11 @@ export default function Expedientes() {
   const [estado, setEstado] = useState("");
   const [etiqueta, setEtiqueta] = useState("");
   const [soloNovedades, setSoloNovedades] = useState(false);
-  const [seleccion, setSeleccion] = useState<Set<number>>(new Set());
   const [agregando, setAgregando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const todos = useAsync(() => api.expedientes(), []);
+  // El backend ya los devuelve con los que tienen novedades primero.
   const lista = useAsync(() => api.expedientes({ q, estado, etiqueta, soloNovedades }), [q, estado, etiqueta, soloNovedades]);
 
   const opciones = useMemo(() => {
@@ -24,12 +27,22 @@ export default function Expedientes() {
   }, [todos.datos]);
 
   const filas = lista.datos ?? [];
-  const alternar = (id: number) => setSeleccion((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const todasMarcadas = filas.length > 0 && filas.every((e) => seleccion.has(e.id));
 
-  async function actualizarSeleccion() {
-    await api.iniciarActualizacion([...seleccion]);
-    nav("/actualizar");
+  async function actualizarUno(e: Expediente) {
+    setError(null);
+    try {
+      await api.iniciarActualizacion([e.id]);
+      nav("/actualizar");
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  // Toda la fila lleva al expediente; se ignora si el clic fue en un botón/enlace o si se está seleccionando texto.
+  function abrirFila(ev: MouseEvent<HTMLTableRowElement>, id: number) {
+    if ((ev.target as HTMLElement).closest("a, button, input, select, label")) return;
+    if (window.getSelection()?.toString()) return;
+    nav(`/expedientes/${id}`);
   }
 
   return (
@@ -40,9 +53,10 @@ export default function Expedientes() {
           <p>{todos.datos ? `${todos.datos.length} en seguimiento` : "Cargando…"}</p>
         </div>
         <div className="cab-acc">
-          <button className="btn btn-primary" onClick={() => setAgregando((v) => !v)} aria-expanded={agregando}>
+          <button className="btn" onClick={() => setAgregando((v) => !v)} aria-expanded={agregando}>
             <Plus aria-hidden="true" />Agregar expediente
           </button>
+          <ActualizarTodos />
         </div>
       </header>
 
@@ -65,14 +79,7 @@ export default function Expedientes() {
         <label className="chk"><input type="checkbox" checked={soloNovedades} onChange={(e) => setSoloNovedades(e.target.checked)} />Con novedades</label>
       </div>
 
-      {seleccion.size > 0 && (
-        <div className="barra-sel" role="status">
-          {seleccion.size} seleccionados
-          <button className="btn btn-sm btn-primary" onClick={actualizarSeleccion}><RefreshCw aria-hidden="true" />Actualizar ahora</button>
-          <button className="btn btn-sm btn-ghost" onClick={() => setSeleccion(new Set())}>Quitar selección</button>
-        </div>
-      )}
-
+      {error && <ErrorCarga mensaje={error} />}
       {lista.error && <ErrorCarga mensaje={lista.error} reintentar={lista.recargar} />}
       {lista.cargando && !lista.error && <CargandoLista filas={5} />}
 
@@ -86,18 +93,15 @@ export default function Expedientes() {
       )}
 
       {!lista.cargando && !lista.error && filas.length > 0 && (
-        <table className="tabla">
+        <table className="tabla tabla-click">
           <thead>
             <tr>
-              <th className="sel"><input type="checkbox" aria-label="Seleccionar todos" checked={todasMarcadas}
-                onChange={() => setSeleccion(todasMarcadas ? new Set() : new Set(filas.map((e) => e.id)))} /></th>
-              <th>Expediente</th><th>Órgano y etapa</th><th>Última consulta</th><th>Estado</th>
+              <th>Expediente</th><th>Órgano y etapa</th><th>Última consulta</th><th>Estado</th><th><span className="sr-only">Acciones</span></th>
             </tr>
           </thead>
           <tbody>
             {filas.map((e) => (
-              <tr key={e.id}>
-                <td className="sel"><input type="checkbox" aria-label={`Seleccionar ${e.alias || e.codigo}`} checked={seleccion.has(e.id)} onChange={() => alternar(e.id)} /></td>
+              <tr key={e.id} onClick={(ev) => abrirFila(ev, e.id)} className={e.novedades_sin_leer > 0 ? "con-novedad" : undefined}>
                 <td className="celda-exp">
                   <Link to={`/expedientes/${e.id}`}>{e.alias || e.codigo}</Link>
                   <span className="mono">{e.codigo}</span>
@@ -105,12 +109,18 @@ export default function Expedientes() {
                   <div className="fila-tags">
                     {e.novedades_sin_leer > 0 && <span className="tag tag-nuevo"><span className="punto" aria-hidden="true" />{e.novedades_sin_leer} {e.novedades_sin_leer === 1 ? "novedad" : "novedades"}</span>}
                     {e.urgente && <span className="tag tag-error"><Flag aria-hidden="true" />Urgente</span>}
+                    {e.cuadernos > 1 && <span className="tag">{e.cuadernos} cuadernos</span>}
                     {e.etiquetas.map((t) => <span key={t} className="tag">{t}</span>)}
                   </div>
                 </td>
                 <td>{e.organo}<span className="muted" style={{ display: "block", fontSize: "0.8125rem" }}>{e.etapa}{e.juez !== "—" ? ` · ${e.juez}` : ""}</span></td>
                 <td className="muted">{hace(e.ultima_consulta)}</td>
                 <td><EstadoSyncTag estado={e.estado_sync} /></td>
+                <td className="acc">
+                  <button className="btn btn-sm" onClick={() => actualizarUno(e)} aria-label={`Actualizar expediente ${e.alias || e.codigo}`}>
+                    <RefreshCw aria-hidden="true" />Actualizar expediente
+                  </button>
+                </td>
               </tr>
             ))}
           </tbody>

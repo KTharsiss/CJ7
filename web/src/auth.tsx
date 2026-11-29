@@ -16,7 +16,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [listo, setListo] = useState(false);
 
   useEffect(() => {
-    api.sesion().then(setUsuario).finally(() => setListo(true));
+    api.sesion().then(setUsuario).catch(() => setUsuario(null)).finally(() => setListo(true));
+    const expirada = () => setUsuario(null);
+    window.addEventListener("cej:sesion-expirada", expirada);
+    return () => window.removeEventListener("cej:sesion-expirada", expirada);
   }, []);
 
   const entrar = async (email: string, clave: string) => setUsuario(await api.login(email, clave));

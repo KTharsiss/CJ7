@@ -26,6 +26,7 @@ export const etiquetaSync: Record<EstadoSync, string> = {
 export const etiquetaNovedad: Record<TipoNovedad, string> = {
   acto_nuevo: "Acto nuevo",
   acto_modificado: "Acto modificado",
+  cuaderno_nuevo: "Cuaderno nuevo",
   cambio_estado: "Cambio de estado",
   cambio_etapa: "Cambio de etapa",
   cambio_juez: "Cambio de juez",

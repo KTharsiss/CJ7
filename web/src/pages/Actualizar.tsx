@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import type { EstadoActualizacion } from "../api/types";
+import ActualizarTodos from "../components/ActualizarTodos";
 
 // El servidor consulta el CEJ; la web solo muestra la imagen del CAPTCHA y envía lo que escribe el abogado.
 // Hoy se consulta por polling; el contrato prevé Server-Sent Events (GET /eventos).
@@ -29,8 +30,6 @@ export default function Actualizar() {
     }
   }, [est?.captcha_img]);
 
-  async function iniciar() { await api.iniciarActualizacion(); setEst(await api.estadoActualizacion()); }
-
   async function enviar(e: FormEvent) {
     e.preventDefault();
     if (!texto.trim() || enviando) return;
@@ -49,11 +48,13 @@ export default function Actualizar() {
       <header className="cab"><div><h1>Actualizar ahora</h1>
         <p>El CEJ pide un CAPTCHA por cada expediente. Escríbelo y seguimos con el siguiente.</p></div></header>
 
+      <div className="aviso">Por ahora la consulta al CEJ es <strong>simulada</strong>: puedes probar el flujo del CAPTCHA, pero los datos de tus expedientes no cambian.</div>
+
       {est.fase === "inactiva" && (
         <div className="panel">
           <h2>Consultar todos tus expedientes</h2>
           <p className="muted" style={{ margin: "0.35rem 0 1rem" }}>Se consultan los expedientes en trámite, uno a la vez y con pausas, para respetar al CEJ.</p>
-          <button className="btn btn-primary" onClick={iniciar}>Empezar</button>
+          <ActualizarTodos>Empezar</ActualizarTodos>
         </div>
       )}
 

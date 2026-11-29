@@ -1,5 +1,5 @@
 import type {
-  Acto, EstadoActualizacion, Expediente, ExpedienteDetalle, FiltrosExpedientes, Novedad, Usuario,
+  Acto, Cuaderno, EstadoActualizacion, Expediente, ExpedienteDetalle, FiltrosExpedientes, Novedad, Usuario,
 } from "./types";
 
 const ahora = Date.now();
@@ -13,12 +13,12 @@ const usuario: Usuario = {
 // Datos reales opcionales: `python web/scripts/generar_datos_reales.py` crea datos-reales.local.json
 // (ignorado por git, contiene datos de terceros). Si existe, reemplaza al expediente 1 de ejemplo.
 interface Real { codigo: string; organo: string; juez: string; estado: string; etapa: string; demandante: string; demandado: string;
-  actos: Omit<Acto, "id" | "expediente_id" | "nuevo">[] }
+  actos: Omit<Acto, "id" | "cuaderno_id" | "nuevo">[] }
 const real: Real | undefined = Object.values(
   import.meta.glob<Real[]>("./datos-reales.local.json", { eager: true, import: "default" }),
 )[0]?.[0];
 
-const expedientes: Expediente[] = [
+const expedientes: Omit<Expediente, "cuadernos">[] = [
   { id: 1, codigo: "00376-2016-0-1706-JR-CO-08", organo: "8.º Juzgado Comercial de Lima", juez: "Salazar Ramos, Carmen",
     estado: "En trámite", etapa: "Ejecución", demandante: "Banco Andino S.A.", demandado: "Inversiones Pardo S.A.C.",
     alias: "Andino vs. Pardo", cliente: "Banco Andino", etiquetas: ["comercial", "ejecución"], urgente: true,
@@ -64,12 +64,33 @@ const sumillas = [
 const tiposActo = ["AUTO", "DECRETO", "AUTO FINAL", "RESOLUCIÓN"];
 const numerales = ["UNO", "DOS", "TRES", "CUATRO", "CINCO", "SEIS", "SIETE", "OCHO", "NUEVE", "DIEZ", "ONCE", "DOCE"];
 
+// Cuadernos de cada expediente (el 7 aún no se consulta: sin cuadernos). id del cuaderno = expediente * 10 + orden.
+const nombresCuadernos: Record<number, string[]> = {
+  1: ["Principal", "Cautelar", "Apelación"], 2: ["Principal"], 3: ["Principal", "Cautelar"], 4: ["Principal", "Incidente"],
+  5: ["Principal"], 6: ["Principal", "Incidente"], 8: ["Principal"],
+};
+const actosPorCuaderno = (cid: number) => (cid % 10 === 1 ? 12 + Math.floor(cid / 10) : 2 + (cid % 3));
+
+function cuadernosDe(e: Omit<Expediente, "cuadernos">): Cuaderno[] {
+  return (nombresCuadernos[e.id] ?? []).map((nombre, i) => {
+    const id = e.id * 10 + i + 1;
+    const partes = e.codigo.split("-");
+    partes[2] = String(i);
+    return {
+      id, expediente_id: e.id, codigo: partes.join("-"), nombre, orden: i + 1,
+      actos: id === 11 && real ? real.actos.length : actosPorCuaderno(id),
+      actos_nuevos: i === 0 ? nuevosDe(e.id) : 0, nuevo: false,
+      ultimo_movimiento: new Date(2026, 3, 30 - i * 9).toISOString().slice(0, 10),
+    };
+  });
+}
+
 function actosDe(id: number, n: number, nuevos: number): Acto[] {
   return Array.from({ length: n }, (_, i) => {
     const d = new Date(2026, 3, 30 - i * 17);
     const escrito = i % 2 === 1;
     return {
-      id: id * 1000 + i, expediente_id: id, numero: i + 1,
+      id: id * 1000 + i, cuaderno_id: id, numero: i + 1,
       fecha_resolucion: escrito ? null : d.toISOString().slice(0, 10),
       resolucion: numerales[(n - i - 1) % numerales.length],
       acto: escrito ? "ESCRITO" : tiposActo[i % tiposActo.length],
@@ -90,19 +111,27 @@ if (real) {
 }
 
 let novedades: Novedad[] = [
-  { id: 1, expediente_id: 1, tipo: "acto_nuevo", acto_id: 1000, detalle: "Nuevo acto: AUTO, resolución CINCUENTA Y CUATRO", leida: false, creada_en: hace(95) },
-  { id: 2, expediente_id: 1, tipo: "cambio_juez", acto_id: null, detalle: `Juez: de «Rivas León, Marta» a «${real?.juez ?? "Salazar Ramos, Carmen"}»`, leida: false, creada_en: hace(95) },
-  { id: 3, expediente_id: 2, tipo: "acto_nuevo", acto_id: 2000, detalle: "Nuevo acto: DECRETO, resolución SIETE", leida: false, creada_en: hace(96) },
-  { id: 4, expediente_id: 4, tipo: "cambio_etapa", acto_id: null, detalle: "Etapa: de «Probatoria» a «Sentencia»", leida: false, creada_en: hace(97) },
-  { id: 5, expediente_id: 3, tipo: "acto_nuevo", acto_id: 3000, detalle: "Nuevo acto: AUTO, resolución NUEVE", leida: true, creada_en: hace(60 * 26) },
+  { id: 1, expediente_id: 1, tipo: "acto_nuevo", acto_id: 11000, cuaderno_id: 11, detalle: "Nuevo acto: AUTO, resolución CINCUENTA Y CUATRO", leida: false, creada_en: hace(95) },
+  { id: 2, expediente_id: 1, tipo: "cambio_juez", acto_id: null, cuaderno_id: null, detalle: `Juez: de «Rivas León, Marta» a «${real?.juez ?? "Salazar Ramos, Carmen"}»`, leida: false, creada_en: hace(95) },
+  { id: 3, expediente_id: 2, tipo: "acto_nuevo", acto_id: 21000, cuaderno_id: 21, detalle: "Nuevo acto: DECRETO, resolución SIETE", leida: false, creada_en: hace(96) },
+  { id: 4, expediente_id: 4, tipo: "cambio_etapa", acto_id: null, cuaderno_id: null, detalle: "Etapa: de «Probatoria» a «Sentencia»", leida: false, creada_en: hace(97) },
+  { id: 5, expediente_id: 3, tipo: "acto_nuevo", acto_id: 31000, cuaderno_id: 31, detalle: "Nuevo acto: AUTO, resolución NUEVE", leida: true, creada_en: hace(60 * 26) },
 ];
 
 const pausa = (ms = 350) => new Promise((r) => setTimeout(r, import.meta.env.VITE_AUTOLOGIN ? 0 : ms));
 const copia = <T,>(x: T): T => structuredClone(x);
 
+// Mismo orden que el backend: con novedades sin leer, urgentes, consultados más recientemente.
+const ordenLista = (a: Expediente, b: Expediente) =>
+  Number(b.novedades_sin_leer > 0) - Number(a.novedades_sin_leer > 0) || Number(b.urgente) - Number(a.urgente) ||
+  (b.ultima_consulta ?? "9").localeCompare(a.ultima_consulta ?? "9") || a.id - b.id;
+
+const nuevosDe = (id: number) => novedades.filter((x) => x.expediente_id === id && x.tipo === "acto_nuevo" && !x.leida).length;
+
 function conConteo(): Expediente[] {
   return expedientes.map((e) => ({
     ...e, novedades_sin_leer: novedades.filter((n) => n.expediente_id === e.id && !n.leida).length,
+    cuadernos: nombresCuadernos[e.id]?.length ?? 0,
   }));
 }
 
@@ -133,7 +162,7 @@ export const mock = {
   async expedientes(f: FiltrosExpedientes = {}): Promise<Expediente[]> {
     await pausa();
     const q = f.q?.trim().toLowerCase();
-    return copia(conConteo().filter((e) =>
+    return copia(conConteo().sort(ordenLista).filter((e) =>
       (!q || [e.codigo, e.alias, e.cliente, e.organo, e.demandante, e.demandado].some((c) => c.toLowerCase().includes(q))) &&
       (!f.estado || e.estado === f.estado) &&
       (!f.etiqueta || e.etiquetas.includes(f.etiqueta)) &&
@@ -143,19 +172,25 @@ export const mock = {
     await pausa();
     const e = conConteo().find((x) => x.id === id);
     if (!e) throw new Error("No encontramos ese expediente.");
-    const n = id === 1 ? (real?.actos.length ?? 138) : 12 + id;
-    const nuevos = novedades.filter((x) => x.expediente_id === id && x.tipo === "acto_nuevo" && !x.leida).length;
-    const actos = id === 1 && real
-      ? real.actos.map((a, i): Acto => ({ ...a, id: 1000 + i, expediente_id: 1, nuevo: i < nuevos }))
-      : actosDe(id, n, nuevos);
+    const cuadernos = cuadernosDe(e);
+    const n = cuadernos.reduce((t, c) => t + c.actos, 0);
     return copia({
-      ...e, actos,
-      consultas: [
-        { id: 1, inicio: e.ultima_consulta ?? hace(1), resultado: "ok", actos_encontrados: n },
-        { id: 2, inicio: hace(60 * 24 + 95), resultado: "captcha_fallido", actos_encontrados: 0 },
-        { id: 3, inicio: hace(60 * 24 + 93), resultado: "ok", actos_encontrados: n - 1 },
-      ],
+      ...e, cuadernos,
+      consultas: e.ultima_consulta ? [
+        { id: 1, inicio: e.ultima_consulta, resultado: "ok", cuadernos_leidos: cuadernos.length, actos_encontrados: n },
+        { id: 2, inicio: hace(60 * 24 + 95), resultado: "captcha_fallido", cuadernos_leidos: 0, actos_encontrados: 0 },
+        { id: 3, inicio: hace(60 * 24 + 93), resultado: "ok", cuadernos_leidos: cuadernos.length, actos_encontrados: n - 1 },
+      ] : [],
     });
+  },
+  async actosCuaderno(cuadernoId: number): Promise<Acto[]> {
+    await pausa();
+    const eid = Math.floor(cuadernoId / 10);
+    const e = expedientes.find((x) => x.id === eid);
+    if (!e || !nombresCuadernos[eid] || cuadernoId % 10 > nombresCuadernos[eid].length) throw new Error("No encontramos ese cuaderno.");
+    const nuevos = cuadernoId % 10 === 1 ? nuevosDe(eid) : 0;
+    if (cuadernoId === 11 && real) return copia(real.actos.map((a, i): Acto => ({ ...a, id: 11000 + i, cuaderno_id: 11, nuevo: i < nuevos })));
+    return copia(actosDe(cuadernoId, actosPorCuaderno(cuadernoId), nuevos));
   },
   async editar(id: number, c: Partial<Pick<Expediente, "alias" | "cliente" | "etiquetas" | "urgente">>) {
     await pausa(200);
@@ -170,13 +205,13 @@ export const mock = {
   },
   async agregar(codigo: string, cliente: string): Promise<Expediente> {
     await pausa();
-    const e: Expediente = {
+    const e: Omit<Expediente, "cuadernos"> = {
       id: Math.max(0, ...expedientes.map((x) => x.id)) + 1, codigo, organo: "Por consultar", juez: "—",
       estado: "—", etapa: "—", demandante: "—", demandado: "—", alias: "", cliente, etiquetas: [],
       urgente: false, ultima_consulta: null, estado_sync: "en_cola", novedades_sin_leer: 0,
     };
     expedientes.unshift(e);
-    return copia(e);
+    return copia({ ...e, cuadernos: 0 });
   },
 
   async novedades(soloSinLeer = false): Promise<Novedad[]> {
@@ -190,9 +225,12 @@ export const mock = {
 
   // Actualización: el servidor consulta el CEJ y pide un CAPTCHA por expediente.
   async iniciarActualizacion(ids?: number[]) {
-    await pausa(200);
     const lista = ids?.length ? expedientes.filter((e) => ids.includes(e.id)) : expedientes.filter((e) => e.estado !== "Archivado");
-    cola = lista.map((e) => e.codigo);
+    await mock.iniciarActualizacionDe(lista.map((e) => e.codigo));
+  },
+  async iniciarActualizacionDe(codigos: string[]) {
+    await pausa(200);
+    cola = [...codigos];
     act = { fase: cola.length ? "esperando_captcha" : "terminada", total: cola.length, hechos: 0, fallidos: 0, actual: cola[0] ?? null, captcha_img: cola.length ? captchaFalso() : null, intento: 1 };
   },
   async estadoActualizacion(): Promise<EstadoActualizacion> { await pausa(120); return copia(act); },

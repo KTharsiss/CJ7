@@ -1,14 +1,11 @@
-import { Flag } from "lucide-react";
-import { useState, type FormEvent } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { ChevronRight, Flag } from "lucide-react";
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
-import type { Acto, ExpedienteDetalle } from "../api/types";
-import { CargandoLista, ErrorCarga, EstadoSyncTag, Migas } from "../components/ui";
+import type { Acto, Cuaderno, ExpedienteDetalle } from "../api/types";
+import { CargandoLista, ErrorCarga, EstadoSyncTag, Migas, Vacio } from "../components/ui";
 import { fecha, hace } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
-
-const PAGINA = 15;
-const resultadoTxt = { ok: "Consulta correcta", captcha_fallido: "CAPTCHA incorrecto", bloqueado: "Bloqueado por el CEJ", sin_resultados: "Sin resultados", error_parser: "No se pudo leer el reporte" };
 
 export default function Detalle() {
   const { id } = useParams();
@@ -16,13 +13,11 @@ export default function Detalle() {
 
   if (d.error) return <><Migas items={[{ a: "/expedientes", t: "Mis expedientes" }]} /><ErrorCarga mensaje={d.error} reintentar={d.recargar} /></>;
   if (d.cargando || !d.datos) return <><Migas items={[{ a: "/expedientes", t: "Mis expedientes" }]} /><CargandoLista filas={5} /></>;
-  return <Contenido e={d.datos} recargar={d.recargar} />;
+  return <Contenido e={d.datos} />;
 }
 
-function Contenido({ e, recargar }: { e: ExpedienteDetalle; recargar: () => void }) {
+function Contenido({ e }: { e: ExpedienteDetalle }) {
   const nav = useNavigate();
-  const [visibles, setVisibles] = useState(PAGINA);
-  const [editando, setEditando] = useState(false);
   const [confirmar, setConfirmar] = useState(false);
 
   async function borrar() { await api.borrar(e.id); nav("/expedientes", { replace: true }); }
@@ -53,38 +48,19 @@ function Contenido({ e, recargar }: { e: ExpedienteDetalle; recargar: () => void
         <div><dt>Etiquetas</dt><dd>{e.etiquetas.length ? e.etiquetas.join(", ") : "—"}</dd></div>
       </dl>
 
-      <section className="seccion" aria-labelledby="h-actos">
-        <h2 id="h-actos">Actos del expediente</h2>
-        <p className="ayuda">Del más reciente al más antiguo, hasta la sumilla. {e.actos.length} en total.</p>
-        <ol className="linea">
-          {e.actos.slice(0, visibles).map((a) => <ActoItem key={a.id} a={a} />)}
-        </ol>
-        {visibles < e.actos.length && (
-          <button className="btn" onClick={() => setVisibles((v) => v + PAGINA)}>
-            Mostrar {Math.min(PAGINA, e.actos.length - visibles)} más antiguos
-          </button>
+      <section className="seccion" aria-labelledby="h-cuad">
+        <h2 id="h-cuad">Cuadernos</h2>
+        {e.cuadernos.length > 0 ? (
+          <>
+            <p className="ayuda">{e.cuadernos.length === 1 ? "Este expediente tiene 1 cuaderno." : `Este expediente tiene ${e.cuadernos.length} cuadernos.`} Elige uno para ver sus actos.</p>
+            <ul className="cuadernos">
+              {e.cuadernos.map((c) => <CuadernoItem key={c.id} c={c} expedienteId={e.id} />)}
+            </ul>
+          </>
+        ) : (
+          <Vacio titulo="Aún no hay cuadernos"
+            texto="Todavía no consultamos este expediente en el CEJ. Cuando lo hagamos, aquí aparecerán sus cuadernos con sus actos." />
         )}
-      </section>
-
-      <section className="seccion" aria-labelledby="h-hist">
-        <h2 id="h-hist">Historial de consultas</h2>
-        <p className="ayuda" style={{ marginBottom: "0.75rem" }}>Cada vez que la plataforma consultó este expediente en el CEJ.</p>
-        <ul className="hist">
-          {e.consultas.map((c) => (
-            <li key={c.id}>
-              <span style={{ minWidth: "8.5rem" }}>{fecha(c.inicio)} · {new Date(c.inicio).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" })}</span>
-              <span className={`tag ${c.resultado === "ok" ? "tag-ok" : "tag-error"}`}>{resultadoTxt[c.resultado]}</span>
-              {c.resultado === "ok" && <span className="muted">{c.actos_encontrados} actos</span>}
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="seccion" aria-labelledby="h-ed">
-        <h2 id="h-ed" style={{ marginBottom: "0.75rem" }}>Tus datos de este expediente</h2>
-        {editando
-          ? <FormEditar e={e} onListo={() => { setEditando(false); recargar(); }} onCancelar={() => setEditando(false)} />
-          : <button className="btn" onClick={() => setEditando(true)}>Editar alias, cliente y etiquetas</button>}
       </section>
 
       <section className="peligro">
@@ -100,9 +76,34 @@ function Contenido({ e, recargar }: { e: ExpedienteDetalle; recargar: () => void
   );
 }
 
+function CuadernoItem({ c, expedienteId }: { c: Cuaderno; expedienteId: number }) {
+  return (
+    <li>
+      <Link className="cuaderno" to={`/expedientes/${expedienteId}/cuadernos/${c.id}`}>
+        <span className="cuaderno-num" aria-hidden="true">{c.orden}</span>
+        <span className="cuaderno-c">
+          <strong>{c.nombre}</strong>
+          <span className="mono">{c.codigo}</span>
+          <span className="cuaderno-meta">
+            {c.actos} {c.actos === 1 ? "acto" : "actos"}
+            {c.ultimo_movimiento && <> · último movimiento {fecha(c.ultimo_movimiento)}</>}
+          </span>
+          {(c.nuevo || c.actos_nuevos > 0) && (
+            <span className="fila-tags">
+              {c.nuevo && <span className="tag tag-nuevo">Cuaderno nuevo</span>}
+              {c.actos_nuevos > 0 && <span className="tag tag-nuevo"><span className="punto" aria-hidden="true" />{c.actos_nuevos} {c.actos_nuevos === 1 ? "acto nuevo" : "actos nuevos"}</span>}
+            </span>
+          )}
+        </span>
+        <ChevronRight className="cuaderno-ir" aria-hidden="true" />
+      </Link>
+    </li>
+  );
+}
+
 const LARGO_SUMILLA = 320;
 
-function ActoItem({ a }: { a: Acto }) {
+export function ActoItem({ a }: { a: Acto }) {
   const [abierta, setAbierta] = useState(false);
   const larga = a.sumilla.length > LARGO_SUMILLA;
   const f = a.fecha_resolucion ? `Resolución del ${fecha(a.fecha_resolucion)}` : a.proveido ? `Ingreso, proveído ${fecha(a.proveido)}` : "";
@@ -110,7 +111,7 @@ function ActoItem({ a }: { a: Acto }) {
     <li className={`acto ${a.nuevo ? "acto-nuevo" : ""}`}>
       <div className="acto-cab">
         <strong>{a.acto}</strong>
-        <span>Resolución {a.resolucion}</span>
+        {a.resolucion && <span>Resolución {a.resolucion}</span>}
         {a.nuevo && <span className="tag tag-nuevo">Nuevo</span>}
       </div>
       <div className="acto-meta">{[f, a.tipo_notificacion, a.fojas && `${a.fojas} fojas`].filter(Boolean).join(" · ")}</div>
@@ -125,37 +126,5 @@ function ActoItem({ a }: { a: Acto }) {
         </>
       ) : <p className="acto-sum vacia">Sin sumilla.</p>}
     </li>
-  );
-}
-
-function FormEditar({ e, onListo, onCancelar }: { e: ExpedienteDetalle; onListo: () => void; onCancelar: () => void }) {
-  const [alias, setAlias] = useState(e.alias);
-  const [cliente, setCliente] = useState(e.cliente);
-  const [etiquetas, setEtiquetas] = useState(e.etiquetas.join(", "));
-  const [urgente, setUrgente] = useState(e.urgente);
-  const [guardando, setGuardando] = useState(false);
-
-  async function enviar(ev: FormEvent) {
-    ev.preventDefault();
-    setGuardando(true);
-    await api.editar(e.id, { alias: alias.trim(), cliente: cliente.trim(), urgente, etiquetas: etiquetas.split(",").map((t) => t.trim().toLowerCase()).filter(Boolean) });
-    onListo();
-  }
-
-  return (
-    <form className="editar" onSubmit={enviar}>
-      <div className="campo"><label htmlFor="alias">Alias</label><input id="alias" className="input" value={alias} onChange={(x) => setAlias(x.target.value)} /></div>
-      <div className="campo"><label htmlFor="cli">Cliente</label><input id="cli" className="input" value={cliente} onChange={(x) => setCliente(x.target.value)} /></div>
-      <div className="campo">
-        <label htmlFor="eti">Etiquetas</label>
-        <input id="eti" className="input" value={etiquetas} onChange={(x) => setEtiquetas(x.target.value)} aria-describedby="eti-a" />
-        <span id="eti-a" className="ayuda">Separadas por comas.</span>
-      </div>
-      <label className="chk"><input type="checkbox" checked={urgente} onChange={(x) => setUrgente(x.target.checked)} />Marcar como urgente</label>
-      <div className="editar-acc">
-        <button className="btn btn-primary" disabled={guardando}>{guardando ? "Guardando…" : "Guardar"}</button>
-        <button type="button" className="btn" onClick={onCancelar}>Cancelar</button>
-      </div>
-    </form>
   );
 }
