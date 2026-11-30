@@ -3,6 +3,8 @@
 Versión 3 · 27/11/2026 · Reemplaza al PDF del 25/11/2026 (modelo con estudios, roles y rondas, y consulta desde una extensión).
 Documentos hermanos: [`modelo_datos.md`](modelo_datos.md) (detalle de las 7 tablas) y [`PLAN_DE_TRABAJO.md`](PLAN_DE_TRABAJO.md) (calendario y reparto).
 
+> **Actualización del 29/11/2026 (pendiente de revisar con Diego).** Radware no deja pasar a un navegador automatizado (verificado el 29/11: la página se queda en «Verifying your browser…» incluso desde una IP doméstica y con perfil persistente; un Chrome abierto por una persona sí carga el formulario). Por eso el backend de la rama `cuadernos-login-backend` hace la consulta con la **extensión** en el navegador del abogado (`extension/`, coordinada por `/api/v1/ext/*`), y no con un navegador automatizado en el servidor. Además, el documento del consultante **se guarda en el perfil** del abogado (tabla `usuario`), y `expediente` lleva `parte_consulta`. Esto cambia las secciones 6, 7.1, 8 (regla 5) y 11, que siguen describiendo la versión anterior hasta que se actualicen.
+
 ## Cambios respecto a la versión 1
 
 | Tema | Antes | Ahora |

@@ -237,6 +237,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .modal-caja { padding: 1.25rem 1.35rem 1.1rem; display: grid; gap: 0.75rem; }
 .modal-caja p { color: var(--ink-2); text-wrap: pretty; }
 .modal-caja .aviso { margin: 0; }
+.modal-form { width: min(30rem, calc(100vw - 2rem)); margin: auto; }
+.form-modal { display: grid; gap: 0.9rem; }
+.fila-campos { display: flex; gap: 0.75rem; }
+.fila-campos .campo { flex: 1; }
+.fila-campos .campo-corto { flex: 0 0 9rem; }
 .modal-acc { display: flex; justify-content: flex-end; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.35rem; }
 
 /* ── Panel simple, vacíos, esqueletos ───────────────────── */

@@ -7,6 +7,7 @@
 - Cada abogado trabaja con **sus propios expedientes**. Varios abogados pueden llevar el mismo código, pero son casos distintos y no comparten nada: cada uno tiene su propio expediente, con sus propios cuadernos, actos y novedades.
 - Al consultar un expediente, el CEJ muestra sus **cuadernos** (a veces 1, a veces 2 o 3). Cada cuaderno tiene **sus propios actos**.
 - Por cada expediente se muestran los datos principales y, por cuaderno, los actos **hasta la sumilla**. Nada más.
+- Para consultar, el CEJ exige el código y el **apellido o la razón social de una de las partes**; por eso se guarda con el expediente.
 - Las notificaciones del CEJ (tarjetas y ventanas "Más detalles") no se guardan.
 
 ## Diagrama
@@ -27,7 +28,8 @@ erDiagram
 ## Tablas
 
 ### usuario
-`id, email, nombre, clave_hash, plan, plan_vence, activo`
+`id, email, nombre, clave_hash, plan, plan_vence, activo, tipo_documento, numero_documento, codigo_verificacion, fecha_emision, fecha_nacimiento`
+- `tipo_documento` (DNI o CE), `numero_documento`, `codigo_verificacion`, `fecha_emision` y `fecha_nacimiento`: lo que pide el CEJ en «Validación de identidad del consultante». El abogado los completa y corrige en Configuración → Mis datos; cada consulta se los pasa a la extensión, que los rellena sola. Son datos personales (Ley 29733): solo los ve y edita su dueño.
 - `clave_hash`: la contraseña cifrada con scrypt y sal aleatoria (`backend/seguridad.py`). La contraseña nunca se guarda.
 - El correo es único sin distinguir mayúsculas (`UNIQUE(lower(email))`).
 - Solo entran los usuarios con `activo = true`.
@@ -39,9 +41,9 @@ erDiagram
 - Dura 30 días. Cerrar sesión borra la fila; las vencidas se limpian en cada inicio de sesión.
 
 ### expediente
-`id, usuario_id, codigo, organo, juez, estado, etapa, demandante, demandado, alias, cliente, etiquetas, urgente, ultima_consulta, estado_sync`
+`id, usuario_id, codigo, organo, juez, estado, etapa, demandante, demandado, alias, cliente, parte_consulta, etiquetas, urgente, ultima_consulta, estado_sync`
 - `UNIQUE(usuario_id, codigo)`: un abogado no puede repetir un código, pero dos abogados sí pueden tener el mismo.
-- `codigo` es el que escribe el abogado al agregar el expediente.
+- `codigo` y `parte_consulta` los escribe el abogado al agregar el expediente; el resto lo trae el worker del CEJ (datos del cuaderno principal).
 - `demandante` y `demandado` son texto; varias partes se separan con "; ".
 - `estado_sync`: ok, en_cola, error, requiere_revision.
 
@@ -56,8 +58,8 @@ erDiagram
 ### acto (hasta la sumilla)
 `id, cuaderno_id, numero, fecha_resolucion, resolucion, acto, tipo_notificacion, fojas, proveido, sumilla, huella, primera_consulta_id`
 - Cambia `expediente_id` por `cuaderno_id`: el acto pertenece a un cuaderno, y el cuaderno al expediente.
-- `UNIQUE(cuaderno_id, numero)` y `UNIQUE(cuaderno_id, huella)`: la numeración se repite en cada cuaderno, por eso la unicidad es por cuaderno y no por expediente.
-- **Punto abierto (SDD 3.1 y 8):** el `numero` del CEJ no es estable (el 1 es el acto más reciente y cambia al llegar actos nuevos), así que tratar un `numero` con otra huella como modificación marcaría casi todo como modificado. Propuesta: la identidad del acto es su huella; `numero` queda como posición, sin `UNIQUE`, y una modificación se detecta por el orden desde el más antiguo. Se cierra con los 20 reportes reales de la Fase 0.
+- `UNIQUE(cuaderno_id, huella)`: la identidad del acto es su contenido. `numero` es solo su posición en el reporte (1 = el más reciente) y **cambia cada vez que llega un acto nuevo**, por eso no es único y se actualiza en cada consulta.
+- `huella`: SHA-1 de fecha, resolución, acto, notificación, fojas, proveído y sumilla. Si dos actos tienen el mismo contenido, se distinguen por su orden desde el más antiguo (`#2`, `#3`), que no cambia cuando llegan actos nuevos.
 
 ### consulta
 `id, expediente_id, usuario_id, inicio, resultado (ok, captcha_fallido, bloqueado, sin_resultados, error_parser), cuadernos_leidos, paginas_leidas, actos_encontrados, html_uri`
@@ -75,15 +77,19 @@ erDiagram
 2. Se leen todos los cuadernos y, en cada uno, todas las páginas del paginador; `cuadernos_leidos` y `paginas_leidas` lo registran.
 3. Un cuaderno que aparece después de la línea base genera una novedad `cuaderno_nuevo`; sus actos de esa consulta forman su propia línea base.
 4. Un cuaderno o un acto ausente en una consulta nueva no se borra: se marca para revisión.
-5. Datos de identidad del consultante (DNI, etc.) nunca se guardan.
+5. Los datos de identidad del consultante se guardan solo en el perfil de su propio abogado (`usuario`), nunca en las consultas ni en los HTML guardados. Cambio respecto al SDD v3, que no los guardaba: se decidió el 29/11/2026 para no pedirlos en cada consulta.
 6. Cada consulta a la base filtra por el abogado de la sesión: nadie ve, edita ni borra lo de otro.
+
+## Cómo se llena (worker del CEJ, `backend/`)
+1. Al agregar un expediente, o con «Actualizar expediente» / «Actualizar todos», el worker abre el formulario del CEJ y rellena el código y la parte.
+2. El abogado escribe en la web el CAPTCHA que muestra el CEJ (y, si lo pide, su documento, que no se guarda).
+3. El CEJ lista los cuadernos; el worker abre el detalle de cada uno, guarda el HTML crudo (`consulta.html_uri`) y `procesador.py` aplica las reglas de arriba.
 
 ## Costo de este diseño
 Si dos abogados llevan el mismo código, el CEJ se consulta dos veces (una por abogado) y se resuelve un captcha por cada una. Es el precio de mantener los casos totalmente separados. Si el volumen lo justifica, más adelante se puede compartir la consulta sin cambiar lo que ve cada abogado.
 
 ## Pendiente de decidir
 - ~~Quién resuelve el captcha~~ Resuelto el 27/11: lo escribe el abogado en la web.
-- Regla de identidad del acto (ver `acto`).
 - Hash de contraseñas: hoy scrypt (`backend/seguridad.py`); el SDD pedía Argon2.
 - Si se necesita historial de pagos o varios planes, separar `plan` en su propia tabla.
 - Si cada cuaderno muestra su propio órgano, juez o estado en el CEJ, mover esos campos de `expediente` a `cuaderno`.
