@@ -1,4 +1,72 @@
-# Consulta CEJ con captcha resuelto por una persona
+# Seguimiento CEJ
+
+Plataforma para que cada abogado siga sus expedientes del CEJ: web (`web/`), API (`backend/`) y PostgreSQL.
+Modelo de datos en `web/Modelo bd/`.
+
+## Cómo correr la plataforma en tu PC (Windows)
+
+### 1. Instalar lo necesario (una sola vez)
+- **Node.js LTS** (20.19 o más nuevo): `winget install OpenJS.NodeJS.LTS`
+- **Python 3.12**: `winget install Python.Python.3.12`
+- **PostgreSQL 17**: `winget install PostgreSQL.PostgreSQL.17`. El instalador pide una contraseña
+  para el usuario `postgres`: si pones `postgres`, no tienes que configurar nada más.
+
+Cierra y vuelve a abrir la terminal después de instalar.
+
+### 2. Preparar el backend y la base (una sola vez)
+```
+cd backend
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+.venv\Scripts\python preparar_base.py
+```
+`preparar_base.py` crea la base `cej`, sus 7 tablas y los datos de ejemplo.
+Si tu contraseña de `postgres` **no** es `postgres`, antes de los comandos del backend ejecuta
+(en la misma terminal, cada vez que la abras):
+```
+$env:CEJ_DB_URL = "postgresql://postgres:TU_CLAVE@localhost:5432/cej"
+```
+
+### 3. Preparar la web (una sola vez)
+```
+cd web
+npm install
+```
+
+### 4. Arrancar (cada vez), en dos terminales
+```
+# Terminal 1
+cd backend
+.venv\Scripts\python -m uvicorn app:app --port 8000
+
+# Terminal 2
+cd web
+npm run dev
+```
+Abre http://localhost:5173 y entra con `abogada@ejemplo.pe` / `demo1234`
+(o `abogado@ejemplo.pe` / `demo1234`, otro abogado con un solo expediente).
+
+### Otros comandos
+- Si ya tenías la base de antes: `.venv\Scripts\python preparar_base.py --migrar` (aplica los cambios sin borrar nada)
+- Volver a los datos de ejemplo (BORRA todo lo que haya): `.venv\Scripts\python preparar_base.py --reiniciar`
+- Registrar un abogado: `.venv\Scripts\python crear_usuario.py correo@dominio.pe "Nombre Apellido"`
+- Ver solo la web, sin backend ni base: `npm run dev:mock` (entra cualquier correo).
+- Ver la base: pgAdmin 4 (se instala con PostgreSQL), servidor `localhost`, base `cej`.
+
+### 5. Instalar la extensión (una vez, para consultar el CEJ)
+El CEJ no deja consultar a un navegador automatizado, así que la consulta la hace la extensión en tu navegador:
+1. Abre `edge://extensions` (o `chrome://extensions`) y activa el **Modo de desarrollador**.
+2. **Cargar desempaquetada** → elige la carpeta `extension` del proyecto.
+3. Si cambias algo en `extension/`, pulsa el botón de recargar de la extensión en esa página.
+
+Con eso, «Agregar expediente» (código + apellido o razón social de una parte), «Actualizar expediente» y
+«Actualizar todos» consultan el CEJ real: se abre una pestaña del CEJ y la web te pide el CAPTCHA. Si el CEJ
+muestra su verificación de seguridad, la pestaña pasa al frente: complétala ahí y la consulta sigue sola.
+Los expedientes de los datos de ejemplo son ficticios: en el CEJ real darán «Sin resultados».
+
+---
+
+# Prototipo: consulta CEJ con captcha resuelto por una persona
 
 Automatiza lo repetitivo (abrir el CEJ, rellenar el formulario por código, leer el reporte,
 guardar en SQLite y avisar de actos nuevos) y **deja el captcha en tus manos**.

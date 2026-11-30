@@ -3,6 +3,7 @@ import { useAuth } from "./auth";
 import Shell from "./components/Shell";
 import Actualizar from "./pages/Actualizar";
 import Configuracion from "./pages/Configuracion";
+import CuadernoActos from "./pages/CuadernoActos";
 import Detalle from "./pages/Detalle";
 import Expedientes from "./pages/Expedientes";
 import Login from "./pages/Login";
@@ -23,6 +24,7 @@ export default function App() {
         <Route path="/novedades" element={<Novedades />} />
         <Route path="/expedientes" element={<Expedientes />} />
         <Route path="/expedientes/:id" element={<Detalle />} />
+        <Route path="/expedientes/:id/cuadernos/:cid" element={<CuadernoActos />} />
         <Route path="/actualizar" element={<Actualizar />} />
         <Route path="/configuracion" element={<Configuracion />} />
       </Route>

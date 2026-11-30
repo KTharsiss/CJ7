@@ -1,16 +1,11 @@
+import { httpApi } from "./http";
 import { mock } from "./mock";
 
-// Fuente de datos única de la web. Hoy responde el mock; cuando Choto publique
-// backend/openapi.yaml, cada método pasa a llamar a /api/v1 con `http`.
-export async function http<T>(ruta: string, init?: RequestInit): Promise<T> {
-  const r = await fetch("/api/v1" + ruta, {
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    ...init,
-  });
-  if (!r.ok) throw new Error((await r.json().catch(() => null))?.detalle ?? `Error ${r.status}`);
-  return r.status === 204 ? (undefined as T) : r.json();
-}
+export { http } from "./http";
 
-// TODO(contrato): sustituir por la implementación HTTP cuando exista openapi.yaml.
-export const api = mock;
+// Fuente de datos única de la web.
+// - Con `npm run dev`: todo sale del backend (backend/app.py sobre PostgreSQL), incluida la
+//   actualización, que hace el worker consultando el CEJ real.
+// - Con `npm run dev:mock`: todo sale del mock (sin backend ni base de datos; CEJ simulado).
+export const api = import.meta.env.VITE_DATOS === "mock" ? mock : { ...mock, ...httpApi };
+export const modoMock = import.meta.env.VITE_DATOS === "mock";

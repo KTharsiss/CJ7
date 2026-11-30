@@ -1,13 +1,41 @@
 {
   "manifest_version": 3,
-  "name": "CEJ Local",
-  "version": "0.1.0",
-  "description": "Rellena el formulario del CEJ y envía el reporte a tu interfaz local. El CAPTCHA y la verificación los haces tú.",
-  "permissions": ["storage"],
-  "host_permissions": ["http://127.0.0.1:8000/*", "https://cej.pj.gob.pe/cej/*"],
-  "background": { "service_worker": "background.js" },
+  "name": "Seguimiento CEJ",
+  "version": "0.3.0",
+  "description": "Consulta tus expedientes en el CEJ desde tu navegador: rellena el formulario y trae los cuadernos. El CAPTCHA y la verificación los haces tú.",
+  "permissions": [
+    "storage",
+    "scripting"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1:8000/*",
+    "http://localhost:8000/*",
+    "https://cej.pj.gob.pe/cej/*",
+    "http://localhost:5173/*",
+    "http://127.0.0.1:5173/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
   "content_scripts": [
-    { "matches": ["https://cej.pj.gob.pe/cej/forms/*"], "js": ["cej.js"], "run_at": "document_idle" },
-    { "matches": ["http://127.0.0.1:8000/*"], "js": ["bridge.js"], "run_at": "document_start" }
+    {
+      "matches": [
+        "https://cej.pj.gob.pe/cej/forms/*"
+      ],
+      "js": [
+        "cej.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "http://localhost:5173/*",
+        "http://127.0.0.1:5173/*"
+      ],
+      "js": [
+        "bridge.js"
+      ],
+      "run_at": "document_start"
+    }
   ]
 }

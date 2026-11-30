@@ -71,6 +71,7 @@ export default function Novedades() {
                 <strong>{etiquetaNovedad[n.tipo]}</strong> <span className="muted">· {hace(n.creada_en)}</span>
                 {!n.leida && <span className="sr-only"> (sin leer)</span>}
                 <p>{n.detalle}</p>
+                {n.cuaderno_id && <Link className="nov-ir" to={`/expedientes/${exp.id}/cuadernos/${n.cuaderno_id}`}>Ver actos del cuaderno</Link>}
               </div>
               {!n.leida && <button className="btn btn-sm btn-ghost" onClick={() => marcar([n.id])}>Marcar leída</button>}
             </div>

@@ -26,13 +26,15 @@ export const etiquetaSync: Record<EstadoSync, string> = {
 export const etiquetaNovedad: Record<TipoNovedad, string> = {
   acto_nuevo: "Acto nuevo",
   acto_modificado: "Acto modificado",
+  cuaderno_nuevo: "Cuaderno nuevo",
   cambio_estado: "Cambio de estado",
   cambio_etapa: "Cambio de etapa",
   cambio_juez: "Cambio de juez",
 };
 
 // Un código del CEJ tiene 7 partes: 00376-2016-0-1706-JR-CO-08
-export const CODIGO_CEJ = /^\d{5}-\d{4}-\d{1,2}-\d{4}-[A-Z]{2}-[A-Z]{2}-\d{1,3}$/;
+// El 3.er número (cuaderno/incidente) puede venir con ceros: 0, 00, 000 son el mismo.
+export const CODIGO_CEJ = /^\d{5}-\d{4}-\d{1,4}-\d{4}-[A-Z]{2}-[A-Z]{2}-\d{1,3}$/;
 
 export function diasHasta(iso: string): number {
   return Math.ceil((new Date(iso + "T23:59:59").getTime() - Date.now()) / 86_400_000);

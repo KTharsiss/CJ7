@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Navigate } from "react-router-dom";
+import { modoMock } from "../api/client";
 import { useAuth } from "../auth";
 
 export default function Login() {
@@ -40,7 +41,7 @@ export default function Login() {
             <a href="#recuperar" className="ayuda" onClick={(e) => e.preventDefault()}>Olvidé mi contraseña</a>
           </div>
           <button className="btn btn-primary" disabled={enviando}>{enviando ? "Entrando…" : "Entrar"}</button>
-          <p className="ayuda">Versión de prueba: cualquier correo y una contraseña de 4 o más caracteres.</p>
+          {modoMock && <p className="ayuda">Modo de prueba: cualquier correo y una contraseña de 4 o más caracteres.</p>}
         </form>
       </div>
     </div>
