@@ -1,5 +1,5 @@
 import type {
-  Acto, Cuaderno, EstadoActualizacion, Expediente, ExpedienteDetalle, FiltrosExpedientes, Novedad, Usuario,
+  Acto, Cuaderno, DocumentoConsultante, EdicionPerfil, EstadoActualizacion, Perfil, Expediente, ExpedienteDetalle, FiltrosExpedientes, Novedad, Usuario,
 } from "./types";
 
 const ahora = Date.now();
@@ -18,7 +18,7 @@ const real: Real | undefined = Object.values(
   import.meta.glob<Real[]>("./datos-reales.local.json", { eager: true, import: "default" }),
 )[0]?.[0];
 
-const expedientes: Omit<Expediente, "cuadernos">[] = [
+const expedientes: Omit<Expediente, "cuadernos" | "parte_consulta">[] = [
   { id: 1, codigo: "00376-2016-0-1706-JR-CO-08", organo: "8.º Juzgado Comercial de Lima", juez: "Salazar Ramos, Carmen",
     estado: "En trámite", etapa: "Ejecución", demandante: "Banco Andino S.A.", demandado: "Inversiones Pardo S.A.C.",
     alias: "Andino vs. Pardo", cliente: "Banco Andino", etiquetas: ["comercial", "ejecución"], urgente: true,
@@ -71,7 +71,7 @@ const nombresCuadernos: Record<number, string[]> = {
 };
 const actosPorCuaderno = (cid: number) => (cid % 10 === 1 ? 12 + Math.floor(cid / 10) : 2 + (cid % 3));
 
-function cuadernosDe(e: Omit<Expediente, "cuadernos">): Cuaderno[] {
+function cuadernosDe(e: Omit<Expediente, "cuadernos" | "parte_consulta">): Cuaderno[] {
   return (nombresCuadernos[e.id] ?? []).map((nombre, i) => {
     const id = e.id * 10 + i + 1;
     const partes = e.codigo.split("-");
@@ -132,6 +132,7 @@ function conConteo(): Expediente[] {
   return expedientes.map((e) => ({
     ...e, novedades_sin_leer: novedades.filter((n) => n.expediente_id === e.id && !n.leida).length,
     cuadernos: nombresCuadernos[e.id]?.length ?? 0,
+    parte_consulta: partes[e.id] ?? e.demandante.split(/[;,]/)[0],
   }));
 }
 
@@ -142,9 +143,16 @@ function captchaFalso(): string {
   return "data:image/svg+xml;utf8," + encodeURIComponent(svg);
 }
 
-const inactiva: EstadoActualizacion = { fase: "inactiva", total: 0, hechos: 0, fallidos: 0, actual: null, captcha_img: null, intento: 1 };
+const partes: Record<number, string> = {};
+const perfil: Perfil = {
+  ...usuario, tipo_documento: null, numero_documento: null, codigo_verificacion: null, fecha_emision: null, fecha_nacimiento: null,
+};
+const inactiva: EstadoActualizacion = {
+  fase: "inactiva", total: 0, hechos: 0, fallidos: 0, actual: null, actual_nombre: null, captcha_img: null, intento: 1,
+  mensaje: "", resultados: [], trabajo: null,
+};
 let act: EstadoActualizacion = { ...inactiva };
-let cola: string[] = [];
+let cola: { id: number; codigo: string; nombre: string }[] = [];
 
 export const mock = {
   async sesion(): Promise<Usuario | null> {
@@ -158,6 +166,10 @@ export const mock = {
     return copia({ ...usuario, email });
   },
   async logout() { await pausa(100); sessionStorage.removeItem("cej-mock-sesion"); },
+
+  async perfil(): Promise<Perfil> { await pausa(150); return copia(perfil); },
+  async editarPerfil(c: EdicionPerfil): Promise<Perfil> { await pausa(200); Object.assign(perfil, c); usuario.nombre = perfil.nombre; return copia(perfil); },
+  async cambiarClave(_actual: string, nueva: string) { await pausa(200); if (nueva.length < 8) throw new Error("La contraseña nueva debe tener al menos 8 caracteres."); },
 
   async expedientes(f: FiltrosExpedientes = {}): Promise<Expediente[]> {
     await pausa();
@@ -192,10 +204,12 @@ export const mock = {
     if (cuadernoId === 11 && real) return copia(real.actos.map((a, i): Acto => ({ ...a, id: 11000 + i, cuaderno_id: 11, nuevo: i < nuevos })));
     return copia(actosDe(cuadernoId, actosPorCuaderno(cuadernoId), nuevos));
   },
-  async editar(id: number, c: Partial<Pick<Expediente, "alias" | "cliente" | "etiquetas" | "urgente">>) {
+  async editar(id: number, c: Partial<Pick<Expediente, "alias" | "cliente" | "etiquetas" | "urgente" | "parte_consulta">>) {
     await pausa(200);
+    const { parte_consulta, ...resto } = c;
     const e = expedientes.find((x) => x.id === id);
-    if (e) Object.assign(e, c);
+    if (e) Object.assign(e, resto);
+    if (parte_consulta !== undefined) partes[id] = parte_consulta;
   },
   async borrar(id: number) {
     await pausa(200);
@@ -203,15 +217,17 @@ export const mock = {
     if (i >= 0) expedientes.splice(i, 1);
     novedades = novedades.filter((n) => n.expediente_id !== id);
   },
-  async agregar(codigo: string, cliente: string): Promise<Expediente> {
+  async agregar(codigo: string, parte: string, cliente: string): Promise<Expediente> {
     await pausa();
-    const e: Omit<Expediente, "cuadernos"> = {
+    if (expedientes.some((x) => x.codigo === codigo)) throw new Error("Ya sigues un expediente con ese código.");
+    const e: Omit<Expediente, "cuadernos" | "parte_consulta"> = {
       id: Math.max(0, ...expedientes.map((x) => x.id)) + 1, codigo, organo: "Por consultar", juez: "—",
       estado: "—", etapa: "—", demandante: "—", demandado: "—", alias: "", cliente, etiquetas: [],
       urgente: false, ultima_consulta: null, estado_sync: "en_cola", novedades_sin_leer: 0,
     };
     expedientes.unshift(e);
-    return copia({ ...e, cuadernos: 0 });
+    partes[e.id] = parte;
+    return copia({ ...e, cuadernos: 0, parte_consulta: parte });
   },
 
   async novedades(soloSinLeer = false): Promise<Novedad[]> {
@@ -223,24 +239,32 @@ export const mock = {
     novedades = novedades.map((n) => (ids.includes(n.id) ? { ...n, leida: true } : n));
   },
 
-  // Actualización: el servidor consulta el CEJ y pide un CAPTCHA por expediente.
-  async iniciarActualizacion(ids?: number[]) {
-    const lista = ids?.length ? expedientes.filter((e) => ids.includes(e.id)) : expedientes.filter((e) => e.estado !== "Archivado");
-    await mock.iniciarActualizacionDe(lista.map((e) => e.codigo));
-  },
-  async iniciarActualizacionDe(codigos: string[]) {
+  // Actualización simulada: un CAPTCHA falso por expediente; los datos no cambian.
+  async iniciarActualizacion(ids?: number[]): Promise<EstadoActualizacion> {
     await pausa(200);
-    cola = [...codigos];
-    act = { fase: cola.length ? "esperando_captcha" : "terminada", total: cola.length, hechos: 0, fallidos: 0, actual: cola[0] ?? null, captcha_img: cola.length ? captchaFalso() : null, intento: 1 };
+    const lista = ids?.length ? expedientes.filter((e) => ids.includes(e.id)) : expedientes.filter((e) => e.estado !== "Archivado");
+    cola = lista.map((e) => ({ id: e.id, codigo: e.codigo, nombre: e.alias || e.codigo }));
+    act = { ...inactiva, resultados: [], total: cola.length };
+    siguiente();
+    return copia(act);
   },
   async estadoActualizacion(): Promise<EstadoActualizacion> { await pausa(120); return copia(act); },
   async enviarCaptcha(texto: string) {
     await pausa(700);
-    if (texto.trim().toLowerCase() === "xxxxx") { act.intento += 1; act.captcha_img = captchaFalso(); return; } // simula CAPTCHA incorrecto
+    if (texto.trim().toLowerCase() === "xxxxx") { // simula CAPTCHA incorrecto
+      act.intento += 1; act.captcha_img = captchaFalso(); act.mensaje = "El CAPTCHA no coincidió. Prueba con esta nueva imagen."; return;
+    }
+    const e = cola.shift()!;
     act.hechos += 1;
-    cola.shift();
-    if (cola.length === 0) { act.fase = "terminada"; act.actual = null; act.captcha_img = null; }
-    else { act.actual = cola[0]; act.captcha_img = captchaFalso(); act.intento = 1; }
+    act.resultados.push({ expediente_id: e.id, codigo: e.codigo, nombre: e.nombre, resultado: "ok", detalle: "Simulado: sin cambios.", novedades: 0 });
+    siguiente();
   },
-  async cancelarActualizacion() { await pausa(100); act = { ...inactiva }; cola = []; },
+  async enviarIdentidad(_d: DocumentoConsultante) { await pausa(200); },
+  async cancelarActualizacion() { await pausa(100); act = { ...act, fase: "cancelada", captcha_img: null, actual: null, mensaje: "Actualización cancelada." }; cola = []; },
 };
+
+function siguiente() {
+  const e = cola[0];
+  if (!e) { act = { ...act, fase: "terminada", actual: null, actual_nombre: null, captcha_img: null, mensaje: "" }; return; }
+  act = { ...act, fase: "esperando_captcha", actual: e.codigo, actual_nombre: e.nombre, captcha_img: captchaFalso(), intento: 1, mensaje: "" };
+}

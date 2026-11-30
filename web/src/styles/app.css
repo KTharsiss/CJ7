@@ -257,7 +257,27 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .progreso > i { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width 300ms var(--ease); }
 .captcha-img { display: block; width: 100%; max-width: 15rem; height: auto; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--rail); }
 .captcha-fila { display: flex; gap: 0.5rem; align-items: stretch; flex-wrap: wrap; }
-.captcha-fila .input { flex: 1 1 9rem; font-size: 1.25rem; letter-spacing: 0.2em; text-transform: lowercase; font-family: ui-monospace, Consolas, monospace; }
+.captcha-fila .input { flex: 1 1 9rem; font-size: 1.25rem; letter-spacing: 0.2em; text-transform: uppercase; font-family: ui-monospace, Consolas, monospace; }
+.panel .sub { font-size: 0.875rem; font-weight: 650; color: var(--ink-2); margin: 1.1rem 0 0.5rem; }
+.datos-planos { border: 0; padding: 0; background: none; margin: 0 0 0.75rem; }
+.doc-form { display: grid; gap: 0.75rem; max-width: 32rem; }
+.doc-fila { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+.doc-fila .input { width: 100%; }
+.doc-caja { margin-top: 0.25rem; }
+.fila-doc { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.fila-doc .input { flex: 1 1 9rem; width: auto; }
+.trabajando { display: flex; align-items: center; gap: 0.5rem; color: var(--ink-2); margin-top: 0.5rem; }
+.trabajando svg { width: 1.1rem; height: 1.1rem; flex: none; color: var(--accent); }
+.girar { animation: girar 0.9s linear infinite; }
+@keyframes girar { to { rotate: 360deg; } }
+.aviso-alerta { display: flex; gap: 0.6rem; align-items: flex-start; background: var(--nuevo-tint); border-color: oklch(0.85 0.08 80); color: var(--nuevo-ink); }
+.aviso-alerta svg { width: 1.2rem; height: 1.2rem; flex: none; margin-top: 0.1rem; }
+.resumen { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }
+.resumen li { display: flex; gap: 0.6rem; align-items: flex-start; flex-wrap: wrap; }
+.resumen-c { display: grid; flex: 1; min-width: 12rem; font-size: 0.875rem; }
+.resumen-c a { font-weight: 600; }
+.dd-editar { display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; }
+.dd-editar .input { min-height: 2rem; width: auto; flex: 1 1 10rem; }
 
 /* ── Login ──────────────────────────────────────────────── */
 .login { min-height: 100dvh; display: grid; place-items: center; padding: 1.5rem; }

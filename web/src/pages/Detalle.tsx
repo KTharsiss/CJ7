@@ -46,6 +46,7 @@ function Contenido({ e }: { e: ExpedienteDetalle }) {
         <div><dt>Demandado</dt><dd>{e.demandado}</dd></div>
         <div><dt>Cliente</dt><dd>{e.cliente || "—"}</dd></div>
         <div><dt>Etiquetas</dt><dd>{e.etiquetas.length ? e.etiquetas.join(", ") : "—"}</dd></div>
+        <div><dt>Parte para consultar el CEJ</dt><dd><ParteConsulta e={e} /></dd></div>
       </dl>
 
       <section className="seccion" aria-labelledby="h-cuad">
@@ -73,6 +74,33 @@ function Contenido({ e }: { e: ExpedienteDetalle }) {
         ) : <button className="btn btn-danger btn-sm" onClick={() => setConfirmar(true)}>Dejar de seguir este expediente</button>}
       </section>
     </>
+  );
+}
+
+// El CEJ exige el apellido o la razón social de una parte. Si responde «sin resultados», suele ser esto.
+function ParteConsulta({ e }: { e: ExpedienteDetalle }) {
+  const [editando, setEditando] = useState(false);
+  const [valor, setValor] = useState(e.parte_consulta);
+  const [guardado, setGuardado] = useState(e.parte_consulta);
+  if (!editando) {
+    return (
+      <span className="dd-editar">
+        {guardado || <span className="muted">Sin definir</span>}
+        <button className="btn btn-ghost btn-sm" onClick={() => setEditando(true)}>Cambiar</button>
+      </span>
+    );
+  }
+  async function guardar() {
+    await api.editar(e.id, { parte_consulta: valor.trim() });
+    setGuardado(valor.trim());
+    setEditando(false);
+  }
+  return (
+    <span className="dd-editar">
+      <input className="input" value={valor} onChange={(x) => setValor(x.target.value)} aria-label="Parte para consultar el CEJ" autoFocus />
+      <button className="btn btn-sm btn-primary" onClick={guardar} disabled={valor.trim().length < 2}>Guardar</button>
+      <button className="btn btn-sm" onClick={() => { setValor(guardado); setEditando(false); }}>Cancelar</button>
+    </span>
   );
 }
 

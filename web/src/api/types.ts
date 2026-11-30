@@ -12,6 +12,18 @@ export interface Usuario {
   activo: boolean;
 }
 
+// Perfil: datos del abogado y los que pide el CEJ para validar a quien consulta.
+export interface Perfil extends Usuario {
+  tipo_documento: "DNI" | "CE" | null;
+  numero_documento: string | null;
+  codigo_verificacion: string | null;
+  fecha_emision: string | null; // AAAA-MM-DD
+  fecha_nacimiento: string | null; // AAAA-MM-DD
+}
+
+export type EdicionPerfil = Partial<Pick<Perfil, "nombre" | "tipo_documento" | "numero_documento" |
+  "codigo_verificacion" | "fecha_emision" | "fecha_nacimiento">>;
+
 export interface Expediente {
   id: number;
   codigo: string; // 00376-2016-0-1706-JR-CO-08
@@ -23,6 +35,7 @@ export interface Expediente {
   demandado: string;
   alias: string;
   cliente: string;
+  parte_consulta: string; // apellido o razón social de una parte: el CEJ lo exige para consultar
   etiquetas: string[];
   urgente: boolean;
   ultima_consulta: string | null; // ISO
@@ -98,7 +111,28 @@ export interface FiltrosExpedientes {
 }
 
 // Actualización en curso: el servidor consulta el CEJ y pide el CAPTCHA al abogado.
-export type FaseActualizacion = "inactiva" | "esperando_captcha" | "consultando" | "terminada";
+export type FaseActualizacion =
+  | "inactiva"
+  | "iniciando"
+  | "esperando_extension" // la web le pasa el trabajo a la extensión, que abre el CEJ en este navegador
+  | "consultando"
+  | "esperando_captcha"
+  | "esperando_identidad" // el CEJ pide el documento de quien consulta (no se guarda)
+  | "bloqueado" // el CEJ pidió su verificación de seguridad: la completa una persona en la ventana
+  | "pausa" // espera entre expedientes para no saturar el CEJ
+  | "terminada"
+  | "cancelada";
+
+export type ResultadoConsulta = Consulta["resultado"];
+
+export interface ResultadoActualizacion {
+  expediente_id: number;
+  codigo: string;
+  nombre: string;
+  resultado: ResultadoConsulta;
+  detalle: string;
+  novedades: number;
+}
 
 export interface EstadoActualizacion {
   fase: FaseActualizacion;
@@ -106,6 +140,30 @@ export interface EstadoActualizacion {
   hechos: number;
   fallidos: number;
   actual: string | null; // código del expediente en curso
+  actual_nombre: string | null;
   captcha_img: string | null; // data URL de la imagen
   intento: number;
+  mensaje: string;
+  resultados: ResultadoActualizacion[];
+  trabajo: TrabajoExtension | null; // lo que la extensión necesita para consultar el expediente en curso
+}
+
+export interface TrabajoExtension {
+  id: string;
+  token: string;
+  api: string;
+  cej_url: string;
+  expediente_id: number;
+  codigo_completo: string;
+  codigo: Record<string, string>;
+  parte: string;
+  identidad?: DocumentoConsultante; // del perfil: la extensión lo completa sola si el CEJ lo pide
+}
+
+export interface DocumentoConsultante {
+  tipo: string; // DNI, CE...
+  numero: string;
+  verificador?: string; // código de verificación del DNI
+  emision?: string; // AAAA-MM-DD
+  nacimiento?: string; // AAAA-MM-DD
 }

@@ -1,88 +1,228 @@
+import { Loader2, PlugZap, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { api } from "../api/client";
-import type { EstadoActualizacion } from "../api/types";
+import { api, modoMock } from "../api/client";
+import type { DocumentoConsultante, EstadoActualizacion, ResultadoConsulta, TrabajoExtension } from "../api/types";
 import ActualizarTodos from "../components/ActualizarTodos";
+import FormDocumento from "../components/FormDocumento";
+import { enviarAExtension, versionExtension } from "../lib/extension";
+import { documentoDePerfil, perfilDeDocumento } from "../lib/identidad";
 
-// El servidor consulta el CEJ; la web solo muestra la imagen del CAPTCHA y envía lo que escribe el abogado.
-// Hoy se consulta por polling; el contrato prevé Server-Sent Events (GET /eventos).
+const resultadoTxt: Record<ResultadoConsulta, string> = {
+  ok: "Consultado", captcha_fallido: "CAPTCHA incorrecto", bloqueado: "Bloqueado por el CEJ",
+  sin_resultados: "Sin resultados", error_parser: "No se pudo leer",
+};
+
+// El servidor consulta el CEJ; la web muestra la imagen del CAPTCHA y envía lo que escribe el abogado.
+// Se consulta el estado cada 1,5 s (el contrato prevé Server-Sent Events más adelante).
 export default function Actualizar() {
   const [est, setEst] = useState<EstadoActualizacion | null>(null);
-  const [texto, setTexto] = useState("");
-  const [enviando, setEnviando] = useState(false);
-  const campo = useRef<HTMLInputElement>(null);
-  const imgActual = useRef<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let vivo = true;
-    const leer = async () => { const s = await api.estadoActualizacion(); if (vivo) setEst(s); };
+    const leer = async () => {
+      try { const s = await api.estadoActualizacion(); if (vivo) { setEst(s); setError(null); } }
+      catch (e) { if (vivo) setError((e as Error).message); }
+    };
     leer();
     const t = setInterval(leer, 1500);
     return () => { vivo = false; clearInterval(t); };
   }, []);
 
-  // Cada imagen nueva devuelve el foco al campo para encadenar CAPTCHAs sin usar el mouse.
+  // ¿Está la extensión en este navegador? Se mira la marca que deja bridge.js y, por si llegó tarde, se le
+  // pregunta directamente (ping). Mientras se comprueba (null) no se muestra el aviso de instalarla.
+  const [hayExtension, setHayExtension] = useState<boolean | null>(() => (versionExtension() ? true : null));
   useEffect(() => {
-    if (est?.captcha_img && est.captcha_img !== imgActual.current) {
-      imgActual.current = est.captcha_img;
-      setTexto("");
-      campo.current?.focus();
-    }
-  }, [est?.captcha_img]);
+    if (modoMock) return;
+    let vivo = true;
+    const probar = () => {
+      if (versionExtension()) { setHayExtension(true); return; }
+      enviarAExtension("ping", undefined, 1500).then(() => vivo && setHayExtension(true)).catch(() => vivo && setHayExtension(false));
+    };
+    probar();
+    const t = setInterval(probar, 4000);
+    return () => { vivo = false; clearInterval(t); };
+  }, []);
+
+  // Cada expediente en curso se le pasa una sola vez a la extensión, que abre el CEJ en este navegador.
+  // El trabajo ya trae el documento del perfil (si está completo): la extensión lo usa si el CEJ lo pide.
+  const abierto = useRef<string | null>(null);
+  useEffect(() => {
+    const t = est?.trabajo;
+    if (modoMock || !t || est?.fase !== "esperando_extension" || abierto.current === t.id || !hayExtension) return;
+    abierto.current = t.id;
+    enviarAExtension("abrir", t).catch((e: Error) => { abierto.current = null; setError(e.message); });
+  }, [est?.trabajo?.id, est?.fase, hayExtension]);
+
+  const refrescar = async () => setEst(await api.estadoActualizacion());
+  async function cancelar() {
+    if (!modoMock) enviarAExtension("cancelar").catch(() => {});
+    await api.cancelarActualizacion();
+    await refrescar();
+  }
+
+  if (!est) return <h1>Actualizar</h1>;
+  const pct = est.total ? Math.round((est.hechos / est.total) * 100) : 0;
+  const enCurso = !["inactiva", "terminada", "cancelada"].includes(est.fase);
+
+  return (
+    <div className="act">
+      <header className="cab"><div><h1>Actualizar expedientes</h1>
+        <p>Consultamos el CEJ por ti. Solo te pedimos el CAPTCHA de cada expediente.</p></div></header>
+
+      {modoMock && <div className="aviso">Modo de prueba: la consulta al CEJ es simulada y los datos no cambian.</div>}
+      {error && <div className="aviso aviso-error" role="alert">{error}</div>}
+
+      {(est.fase === "inactiva" || ((est.fase === "terminada" || est.fase === "cancelada") && est.total === 0)) && (
+        <div className="panel">
+          <h2>Consultar todos tus expedientes</h2>
+          <p className="muted" style={{ margin: "0.35rem 0 1rem" }}>Se consultan los expedientes en trámite, uno a la vez y con pausas, para respetar al CEJ.</p>
+          {est.mensaje && <div className="aviso aviso-error">{est.mensaje}</div>}
+          <ActualizarTodos>Empezar</ActualizarTodos>
+        </div>
+      )}
+
+      {enCurso && (
+        <div className="panel">
+          <p className="ayuda" id="prog-txt">{est.hechos} de {est.total} consultados{est.fallidos ? ` · ${est.fallidos} con problemas` : ""}</p>
+          <div className="progreso" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-describedby="prog-txt"><i style={{ width: `${pct}%` }} /></div>
+          {est.actual && (
+            <p style={{ margin: "1rem 0 0.75rem" }}>
+              <strong>{est.actual_nombre}</strong>{est.actual_nombre !== est.actual && <> · <span className="mono">{est.actual}</span></>}
+            </p>
+          )}
+
+          {est.fase === "esperando_captcha" && <FormCaptcha est={est} onEnviado={refrescar} />}
+          {est.fase === "esperando_identidad" && <FormIdentidad mensaje={est.mensaje} trabajo={est.trabajo} onEnviado={refrescar} />}
+          {est.fase === "esperando_extension" && !modoMock && hayExtension === false && <InstalarExtension />}
+          {est.fase === "bloqueado" && (
+            <div className="aviso aviso-alerta" role="alert"><ShieldAlert aria-hidden="true" /><span>{est.mensaje}</span></div>
+          )}
+          {(["iniciando", "consultando", "pausa"].includes(est.fase) || (est.fase === "esperando_extension" && (hayExtension !== false || modoMock))) && (
+            <p className="trabajando" role="status"><Loader2 aria-hidden="true" className="girar" />{est.mensaje || "Trabajando…"}</p>
+          )}
+
+          <p style={{ marginTop: "1rem" }}><button className="btn btn-ghost btn-sm" onClick={cancelar}>Cancelar actualización</button></p>
+        </div>
+      )}
+
+      {(est.fase === "terminada" || est.fase === "cancelada") && est.total > 0 && (
+        <div className="panel">
+          <h2>{est.fase === "cancelada" ? "Actualización cancelada" : "Actualización terminada"}</h2>
+          <p className="muted" style={{ margin: "0.35rem 0 0.9rem" }}>
+            {est.hechos} de {est.total} consultados{est.fallidos ? `, ${est.fallidos} con problemas` : ""}.
+            {est.mensaje && est.fase === "terminada" ? ` ${est.mensaje}` : ""}
+          </p>
+          {est.resultados.length > 0 && (
+            <ul className="resumen">
+              {est.resultados.map((r) => (
+                <li key={r.expediente_id + r.codigo}>
+                  <span className={`tag ${r.resultado === "ok" ? "tag-ok" : "tag-error"}`}>{resultadoTxt[r.resultado]}</span>
+                  <span className="resumen-c">
+                    <Link to={`/expedientes/${r.expediente_id}`}>{r.nombre}</Link>
+                    <span className="muted">{r.detalle}</span>
+                  </span>
+                  {r.novedades > 0 && <span className="tag tag-nuevo">{r.novedades} {r.novedades === 1 ? "novedad" : "novedades"}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="editar-acc" style={{ marginTop: "1rem" }}>
+            <Link className="btn btn-primary" to="/novedades">Ver novedades</Link>
+            <Link className="btn" to="/expedientes">Mis expedientes</Link>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FormCaptcha({ est, onEnviado }: { est: EstadoActualizacion; onEnviado: () => Promise<void> }) {
+  const [texto, setTexto] = useState("");
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const campo = useRef<HTMLInputElement>(null);
+
+  // Cada imagen nueva vacía el campo y le devuelve el foco, para encadenar CAPTCHAs sin usar el mouse.
+  useEffect(() => { setTexto(""); setEnviando(false); campo.current?.focus(); }, [est.captcha_img]);
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
     if (!texto.trim() || enviando) return;
     setEnviando(true);
-    await api.enviarCaptcha(texto);
-    setEst(await api.estadoActualizacion());
-    setEnviando(false);
+    setError(null);
+    try { await api.enviarCaptcha(texto); await onEnviado(); }
+    catch (er) { setError((er as Error).message); setEnviando(false); }
   }
 
-  if (!est) return <h1>Actualizar</h1>;
-
-  const pct = est.total ? Math.round((est.hechos / est.total) * 100) : 0;
-
   return (
-    <div className="act">
-      <header className="cab"><div><h1>Actualizar ahora</h1>
-        <p>El CEJ pide un CAPTCHA por cada expediente. Escríbelo y seguimos con el siguiente.</p></div></header>
-
-      <div className="aviso">Por ahora la consulta al CEJ es <strong>simulada</strong>: puedes probar el flujo del CAPTCHA, pero los datos de tus expedientes no cambian.</div>
-
-      {est.fase === "inactiva" && (
-        <div className="panel">
-          <h2>Consultar todos tus expedientes</h2>
-          <p className="muted" style={{ margin: "0.35rem 0 1rem" }}>Se consultan los expedientes en trámite, uno a la vez y con pausas, para respetar al CEJ.</p>
-          <ActualizarTodos>Empezar</ActualizarTodos>
+    <>
+      {est.captcha_img && <img className="captcha-img" src={est.captcha_img} alt="Imagen del CAPTCHA del CEJ" />}
+      <form onSubmit={enviar} style={{ marginTop: "0.9rem" }}>
+        {(est.intento > 1 || est.mensaje) && <div className="error-txt" role="alert" style={{ marginBottom: "0.5rem" }}>{est.mensaje || "El CAPTCHA no coincidió. Prueba con esta nueva imagen."}</div>}
+        {error && <div className="error-txt" role="alert" style={{ marginBottom: "0.5rem" }}>{error}</div>}
+        <label htmlFor="cap" className="sr-only">Texto de la imagen</label>
+        <div className="captcha-fila">
+          <input id="cap" ref={campo} className="input" value={texto} onChange={(e) => setTexto(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={8} autoFocus />
+          <button className="btn btn-primary" disabled={!texto.trim() || enviando}>{enviando ? "Enviando…" : "Enviar"}</button>
         </div>
-      )}
+      </form>
+    </>
+  );
+}
 
-      {est.fase === "esperando_captcha" && (
-        <div className="panel">
-          <p className="ayuda" id="prog-txt">{est.hechos} de {est.total} consultados</p>
-          <div className="progreso" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-describedby="prog-txt"><i style={{ width: `${pct}%` }} /></div>
-          <p style={{ margin: "1rem 0 0.75rem" }}>Expediente <span className="mono">{est.actual}</span></p>
-          {est.captcha_img && <img className="captcha-img" src={est.captcha_img} alt="Imagen del CAPTCHA del CEJ" />}
-          <form onSubmit={enviar} style={{ marginTop: "0.9rem" }}>
-            {est.intento > 1 && <div className="error-txt" role="alert" style={{ marginBottom: "0.5rem" }}>El CAPTCHA no coincidió. Prueba con esta nueva imagen.</div>}
-            <label htmlFor="cap" className="sr-only">Texto de la imagen</label>
-            <div className="captcha-fila">
-              <input id="cap" ref={campo} className="input" value={texto} onChange={(e) => setTexto(e.target.value)} autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={8} autoFocus />
-              <button className="btn btn-primary" disabled={!texto.trim() || enviando}>{enviando ? "Enviando…" : "Enviar"}</button>
-            </div>
-          </form>
-          <p style={{ marginTop: "1rem" }}><button className="btn btn-ghost btn-sm" onClick={async () => { await api.cancelarActualizacion(); setEst(await api.estadoActualizacion()); }}>Cancelar actualización</button></p>
-        </div>
-      )}
+function InstalarExtension() {
+  return (
+    <div className="aviso aviso-alerta" role="alert">
+      <PlugZap aria-hidden="true" />
+      <div>
+        <strong>Este navegador no tiene la extensión «Seguimiento CEJ».</strong>
+        <p style={{ margin: "0.35rem 0" }}>
+          Abre la app con el acceso directo <strong>«Seguimiento CEJ»</strong> del escritorio, que ya la trae, y pulsa
+          ahí «Actualizar expediente». La consulta que está esperando aquí se puede cancelar.
+        </p>
+        <p style={{ margin: "0.35rem 0" }}>
+          ¿Ya estás en esa ventana (arriba dice «Chrome for Testing»)? Recarga la página:{" "}
+          <button className="btn btn-sm" onClick={() => window.location.reload()}>Recargar la página</button>
+        </p>
+        <p style={{ margin: "0.35rem 0" }}>O instálala en este navegador (una vez):</p>
+        <ol style={{ margin: "0 0 0.35rem", paddingLeft: "1.2rem" }}>
+          <li>Abre <span className="mono">edge://extensions</span> (o <span className="mono">chrome://extensions</span>).</li>
+          <li>Activa el <strong>Modo de desarrollador</strong>.</li>
+          <li>Pulsa <strong>Cargar desempaquetada</strong> y elige la carpeta <span className="mono">extension</span> del proyecto.</li>
+          <li>Recarga esta página. La consulta sigue esperando.</li>
+        </ol>
+      </div>
+    </div>
+  );
+}
 
-      {est.fase === "terminada" && (
-        <div className="panel">
-          <h2>Listo: {est.hechos} expedientes consultados</h2>
-          <p className="muted" style={{ margin: "0.35rem 0 1rem" }}>Revisa qué cambió.</p>
-          <Link className="btn btn-primary" to="/novedades">Ver novedades</Link>
-        </div>
-      )}
+function FormIdentidad({ mensaje, trabajo, onEnviado }: {
+  mensaje: string; trabajo: TrabajoExtension | null; onEnviado: () => Promise<void>;
+}) {
+  const [inicial, setInicial] = useState<DocumentoConsultante | null | undefined>(undefined);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { api.perfil().then((p) => setInicial(documentoDePerfil(p))).catch(() => setInicial(null)); }, []);
+
+  async function enviar(doc: DocumentoConsultante, guardar: boolean) {
+    setError(null);
+    if (guardar) {
+      try { await api.editarPerfil(perfilDeDocumento(doc)); }
+      catch (e) { setError((e as Error).message); return; }
+    }
+    if (!modoMock && trabajo) await enviarAExtension("identidad", { id: trabajo.id, identidad: doc });
+    await api.enviarIdentidad(doc);
+    await onEnviado();
+  }
+  if (inicial === undefined) return <p className="trabajando"><Loader2 aria-hidden="true" className="girar" />Cargando tus datos…</p>;
+  return (
+    <div className="doc-caja">
+      <p style={{ marginBottom: "0.75rem" }}>{mensaje}</p>
+      <FormDocumento inicial={inicial} textoBoton="Validar" conRecordar error={error} onEnviar={enviar} />
+      <p className="ayuda" style={{ marginTop: "0.6rem" }}>
+        Si lo guardas en tu perfil, la próxima vez se completa solo. Puedes cambiarlo en Configuración → Mis datos.
+      </p>
     </div>
   );
 }

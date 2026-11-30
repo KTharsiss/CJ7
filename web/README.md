@@ -10,7 +10,8 @@ npm run build
 Con `npm run dev`, el login, los expedientes, cuadernos, actos y novedades vienen de `backend/` (ver su README).
 Se entra con un usuario de la tabla `usuario`; los datos de ejemplo traen `abogada@ejemplo.pe` / `demo1234`.
 Con `npm run dev:mock` entra cualquier correo y una contraseña de 4 o más caracteres.
-La actualización con CAPTCHA sigue simulada en ambos modos.
+Con `npm run dev`, «Agregar expediente» y «Actualizar» consultan el CEJ real a través del worker del backend
+(la web muestra el CAPTCHA). Con `npm run dev:mock`, la actualización es simulada.
 En el CAPTCHA simulado, escribir `xxxxx` provoca un error para probar el reintento.
 
 ## Estructura

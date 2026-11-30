@@ -131,37 +131,61 @@ export default function Expedientes() {
 }
 
 function FormAlta({ onListo, onCancelar }: { onListo: () => void; onCancelar: () => void }) {
+  const nav = useNavigate();
   const [codigo, setCodigo] = useState("");
+  const [parte, setParte] = useState("");
   const [cliente, setCliente] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [errores, setErrores] = useState<{ codigo?: string; parte?: string; general?: string }>({});
   const [enviando, setEnviando] = useState(false);
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
     const c = codigo.trim().toUpperCase();
-    if (!CODIGO_CEJ.test(c)) { setError("El código debe tener 7 partes, por ejemplo 00376-2016-0-1706-JR-CO-08."); return; }
-    setError(null); setEnviando(true);
-    try { await api.agregar(c, cliente.trim()); onListo(); }
-    catch (err) { setError((err as Error).message); setEnviando(false); }
+    const err: typeof errores = {};
+    if (!c) err.codigo = "Escribe el código del expediente (el gris es solo un ejemplo).";
+    else if (!CODIGO_CEJ.test(c)) err.codigo = "El código debe tener 7 partes, por ejemplo 00376-2016-0-1706-JR-CO-08.";
+    if (parte.trim().length < 2) err.parte = "El CEJ lo pide para consultar: el apellido o la razón social de una de las partes.";
+    setErrores(err);
+    if (err.codigo || err.parte) return;
+    setEnviando(true);
+    try {
+      const nuevo = await api.agregar(c, parte.trim(), cliente.trim());
+      onListo();
+      // Se consulta en el CEJ enseguida para traer sus datos, cuadernos y actos (pide el CAPTCHA).
+      await api.iniciarActualizacion([nuevo.id]);
+      nav("/actualizar");
+    } catch (er) {
+      setErrores({ general: (er as Error).message });
+      setEnviando(false);
+    }
   }
 
   return (
     <form className="editar" onSubmit={enviar} style={{ marginBottom: "1.25rem" }} noValidate>
+      {errores.general && <div className="aviso aviso-error" role="alert">{errores.general}</div>}
       <div className="campo">
         <label htmlFor="codigo">Código del expediente</label>
         <input id="codigo" className="input mono" value={codigo} onChange={(e) => setCodigo(e.target.value)} placeholder="00376-2016-0-1706-JR-CO-08"
-          aria-invalid={!!error} aria-describedby="codigo-ayuda" autoFocus />
-        <span id="codigo-ayuda" className={error ? "error-txt" : "ayuda"}>{error ?? "Tal como aparece en el CEJ."}</span>
+          aria-invalid={!!errores.codigo} aria-describedby="codigo-ayuda" autoFocus />
+        <span id="codigo-ayuda" className={errores.codigo ? "error-txt" : "ayuda"}>{errores.codigo ?? "Tal como aparece en el CEJ."}</span>
+      </div>
+      <div className="campo">
+        <label htmlFor="parte">Parte del proceso</label>
+        <input id="parte" className="input" value={parte} onChange={(e) => setParte(e.target.value)} placeholder="Apellido o razón social"
+          aria-invalid={!!errores.parte} aria-describedby="parte-ayuda" />
+        <span id="parte-ayuda" className={errores.parte ? "error-txt" : "ayuda"}>
+          {errores.parte ?? "Apellido o razón social de una de las partes, como en el CEJ (por ejemplo, TORRES o BANCO ANDINO)."}
+        </span>
       </div>
       <div className="campo">
         <label htmlFor="cliente">Cliente <span className="muted">(opcional)</span></label>
         <input id="cliente" className="input" value={cliente} onChange={(e) => setCliente(e.target.value)} />
       </div>
       <div className="editar-acc">
-        <button className="btn btn-primary" disabled={enviando}>{enviando ? "Agregando…" : "Agregar"}</button>
+        <button className="btn btn-primary" disabled={enviando}>{enviando ? "Agregando…" : "Agregar y consultar en el CEJ"}</button>
         <button type="button" className="btn" onClick={onCancelar}>Cancelar</button>
       </div>
-      <p className="ayuda">¿Tienes muchos? La carga por CSV (código, cliente) estará disponible pronto.</p>
+      <p className="ayuda">Al agregarlo lo consultamos en el CEJ: te pediremos el CAPTCHA y traeremos sus cuadernos y actos.</p>
     </form>
   );
 }
