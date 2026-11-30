@@ -1,11 +1,14 @@
 import { Flag, Plus, RefreshCw, Search } from "lucide-react";
-import { useMemo, useState, type FormEvent, type MouseEvent } from "react";
+import { useMemo, useState, type MouseEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api/client";
 import type { Expediente } from "../api/types";
 import ActualizarTodos from "../components/ActualizarTodos";
 import { CargandoLista, ErrorCarga, EstadoSyncTag, Vacio } from "../components/ui";
-import { CODIGO_CEJ, hace } from "../lib/format";
+import DialogoAlta from "../components/DialogoAlta";
+import DialogoIdentidad from "../components/DialogoIdentidad";
+import { hace } from "../lib/format";
+import { identidadActual } from "../lib/identidad";
 import { useAsync } from "../lib/useAsync";
 
 export default function Expedientes() {
@@ -14,7 +17,7 @@ export default function Expedientes() {
   const [estado, setEstado] = useState("");
   const [etiqueta, setEtiqueta] = useState("");
   const [soloNovedades, setSoloNovedades] = useState(false);
-  const [agregando, setAgregando] = useState(false);
+  const [ventana, setVentana] = useState<"ninguna" | "identidad" | "alta">("ninguna");
   const [error, setError] = useState<string | null>(null);
 
   const todos = useAsync(() => api.expedientes(), []);
@@ -27,6 +30,12 @@ export default function Expedientes() {
   }, [todos.datos]);
 
   const filas = lista.datos ?? [];
+
+  // Primera vez: sin expedientes y sin datos de identidad en esta sesión, primero se piden los del CEJ.
+  function abrirAlta() {
+    const primeraVez = (todos.datos?.length ?? 0) === 0 && !identidadActual();
+    setVentana(primeraVez ? "identidad" : "alta");
+  }
 
   async function actualizarUno(e: Expediente) {
     setError(null);
@@ -53,14 +62,16 @@ export default function Expedientes() {
           <p>{todos.datos ? `${todos.datos.length} en seguimiento` : "Cargando…"}</p>
         </div>
         <div className="cab-acc">
-          <button className="btn" onClick={() => setAgregando((v) => !v)} aria-expanded={agregando}>
+          <button className="btn" onClick={abrirAlta} aria-haspopup="dialog">
             <Plus aria-hidden="true" />Agregar expediente
           </button>
           <ActualizarTodos />
         </div>
       </header>
 
-      {agregando && <FormAlta onListo={() => { setAgregando(false); todos.recargar(); lista.recargar(); }} onCancelar={() => setAgregando(false)} />}
+      <DialogoIdentidad abierto={ventana === "identidad"} onCerrar={() => setVentana("ninguna")} onListo={() => setVentana("alta")} />
+      <DialogoAlta abierto={ventana === "alta"} onCerrar={() => setVentana("ninguna")}
+        onListo={() => { setVentana("ninguna"); todos.recargar(); lista.recargar(); }} />
 
       <div className="filtros" role="search">
         <div className="buscar">
@@ -87,7 +98,7 @@ export default function Expedientes() {
         (todos.datos?.length ?? 0) === 0
           ? <Vacio titulo="Aún no sigues ningún expediente"
               texto="Agrega el código de tu primer expediente. Lo consultamos y desde mañana te avisamos de cada cambio, sin que vuelvas a digitarlo en el CEJ."
-              accion={<button className="btn btn-primary" onClick={() => setAgregando(true)}><Plus aria-hidden="true" />Agregar expediente</button>} />
+              accion={<button className="btn btn-primary" onClick={abrirAlta}><Plus aria-hidden="true" />Agregar expediente</button>} />
           : <Vacio titulo="Ningún expediente coincide" texto="Prueba con otra búsqueda o quita algún filtro."
               accion={<button className="btn" onClick={() => { setQ(""); setEstado(""); setEtiqueta(""); setSoloNovedades(false); }}>Quitar filtros</button>} />
       )}
@@ -127,41 +138,5 @@ export default function Expedientes() {
         </table>
       )}
     </>
-  );
-}
-
-function FormAlta({ onListo, onCancelar }: { onListo: () => void; onCancelar: () => void }) {
-  const [codigo, setCodigo] = useState("");
-  const [cliente, setCliente] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [enviando, setEnviando] = useState(false);
-
-  async function enviar(e: FormEvent) {
-    e.preventDefault();
-    const c = codigo.trim().toUpperCase();
-    if (!CODIGO_CEJ.test(c)) { setError("El código debe tener 7 partes, por ejemplo 00376-2016-0-1706-JR-CO-08."); return; }
-    setError(null); setEnviando(true);
-    try { await api.agregar(c, cliente.trim()); onListo(); }
-    catch (err) { setError((err as Error).message); setEnviando(false); }
-  }
-
-  return (
-    <form className="editar" onSubmit={enviar} style={{ marginBottom: "1.25rem" }} noValidate>
-      <div className="campo">
-        <label htmlFor="codigo">Código del expediente</label>
-        <input id="codigo" className="input mono" value={codigo} onChange={(e) => setCodigo(e.target.value)} placeholder="00376-2016-0-1706-JR-CO-08"
-          aria-invalid={!!error} aria-describedby="codigo-ayuda" autoFocus />
-        <span id="codigo-ayuda" className={error ? "error-txt" : "ayuda"}>{error ?? "Tal como aparece en el CEJ."}</span>
-      </div>
-      <div className="campo">
-        <label htmlFor="cliente">Cliente <span className="muted">(opcional)</span></label>
-        <input id="cliente" className="input" value={cliente} onChange={(e) => setCliente(e.target.value)} />
-      </div>
-      <div className="editar-acc">
-        <button className="btn btn-primary" disabled={enviando}>{enviando ? "Agregando…" : "Agregar"}</button>
-        <button type="button" className="btn" onClick={onCancelar}>Cancelar</button>
-      </div>
-      <p className="ayuda">¿Tienes muchos? La carga por CSV (código, cliente) estará disponible pronto.</p>
-    </form>
   );
 }
