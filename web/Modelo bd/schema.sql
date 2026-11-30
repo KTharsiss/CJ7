@@ -11,6 +11,12 @@ CREATE TABLE usuario (
     email       TEXT        NOT NULL UNIQUE,
     nombre      TEXT        NOT NULL,
     clave_hash  TEXT        NOT NULL,        -- scrypt con sal (backend/seguridad.py); nunca la contraseña
+    -- Lo que pide el CEJ para validar a quien consulta; se completa en Configuración.
+    tipo_documento      TEXT CHECK (tipo_documento IN ('DNI', 'CE')),
+    numero_documento    TEXT,
+    codigo_verificacion TEXT,
+    fecha_emision       DATE,
+    fecha_nacimiento    DATE,
     plan        TEXT        NOT NULL DEFAULT 'prueba',
     plan_vence  DATE,
     activo      BOOLEAN     NOT NULL DEFAULT TRUE
@@ -36,6 +42,7 @@ CREATE TABLE expediente (
     demandado        TEXT,
     alias            TEXT,
     cliente          TEXT,
+    parte_consulta   TEXT,            -- apellido o razón social de una parte: el CEJ lo exige para consultar
     etiquetas        TEXT[]  NOT NULL DEFAULT '{}',
     urgente          BOOLEAN NOT NULL DEFAULT FALSE,
     ultima_consulta  TIMESTAMPTZ,
@@ -70,7 +77,7 @@ CREATE TABLE cuaderno (
 CREATE TABLE acto (
     id                   BIGSERIAL PRIMARY KEY,
     cuaderno_id          BIGINT  NOT NULL REFERENCES cuaderno(id) ON DELETE CASCADE,
-    numero               INTEGER NOT NULL,   -- se reinicia en cada cuaderno
+    numero               INTEGER NOT NULL,   -- posición en el reporte (1 = el más reciente); cambia al llegar actos
     fecha_resolucion     DATE,
     resolucion           TEXT,
     acto                 TEXT,
@@ -80,8 +87,7 @@ CREATE TABLE acto (
     sumilla              TEXT,
     huella               TEXT    NOT NULL,
     primera_consulta_id  BIGINT  REFERENCES consulta(id) ON DELETE SET NULL,
-    UNIQUE (cuaderno_id, numero),
-    UNIQUE (cuaderno_id, huella)
+    UNIQUE (cuaderno_id, huella)         -- la identidad del acto es su contenido, no su número
 );
 
 CREATE TABLE novedad (

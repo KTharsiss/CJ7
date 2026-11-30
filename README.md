@@ -37,7 +37,7 @@ npm install
 ```
 # Terminal 1
 cd backend
-.venv\Scripts\python -m uvicorn app:app --reload --port 8000
+.venv\Scripts\python -m uvicorn app:app --port 8000
 
 # Terminal 2
 cd web
@@ -47,12 +47,22 @@ Abre http://localhost:5173 y entra con `abogada@ejemplo.pe` / `demo1234`
 (o `abogado@ejemplo.pe` / `demo1234`, otro abogado con un solo expediente).
 
 ### Otros comandos
+- Si ya tenías la base de antes: `.venv\Scripts\python preparar_base.py --migrar` (aplica los cambios sin borrar nada)
 - Volver a los datos de ejemplo (BORRA todo lo que haya): `.venv\Scripts\python preparar_base.py --reiniciar`
 - Registrar un abogado: `.venv\Scripts\python crear_usuario.py correo@dominio.pe "Nombre Apellido"`
 - Ver solo la web, sin backend ni base: `npm run dev:mock` (entra cualquier correo).
 - Ver la base: pgAdmin 4 (se instala con PostgreSQL), servidor `localhost`, base `cej`.
 
-Hoy la actualización con CAPTCHA es **simulada**: el worker que consulta el CEJ aún no existe.
+### 5. Instalar la extensión (una vez, para consultar el CEJ)
+El CEJ no deja consultar a un navegador automatizado, así que la consulta la hace la extensión en tu navegador:
+1. Abre `edge://extensions` (o `chrome://extensions`) y activa el **Modo de desarrollador**.
+2. **Cargar desempaquetada** → elige la carpeta `extension` del proyecto.
+3. Si cambias algo en `extension/`, pulsa el botón de recargar de la extensión en esa página.
+
+Con eso, «Agregar expediente» (código + apellido o razón social de una parte), «Actualizar expediente» y
+«Actualizar todos» consultan el CEJ real: se abre una pestaña del CEJ y la web te pide el CAPTCHA. Si el CEJ
+muestra su verificación de seguridad, la pestaña pasa al frente: complétala ahí y la consulta sigue sola.
+Los expedientes de los datos de ejemplo son ficticios: en el CEJ real darán «Sin resultados».
 
 ---
 

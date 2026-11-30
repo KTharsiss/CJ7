@@ -48,6 +48,9 @@ INSERT INTO expediente (id, usuario_id, codigo, organo, juez, estado, etapa, dem
       'Banco Andino S.A.', 'Inversiones Pardo S.A.C.', 'Pardo — defensa', 'Inversiones Pardo', '{comercial}', FALSE,
       '2026-11-29 08:00-05', 'ok');
 
+-- Parte para consultar el CEJ: el primer apellido o razón social del demandante.
+UPDATE expediente SET parte_consulta = split_part(split_part(demandante, ';', 1), ',', 1);
+
 -- Consultas al CEJ (la primera de cada expediente es la línea base) ---------
 INSERT INTO consulta (id, expediente_id, usuario_id, inicio, resultado, cuadernos_leidos, paginas_leidas, actos_encontrados, html_uri) VALUES
   ( 1, 1, 1, '2026-11-20 07:05-05', 'ok',             3, 3, 17, 'html/1/2026-11-20.html'),

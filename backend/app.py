@@ -1,4 +1,4 @@
-"""API de Seguimiento CEJ sobre PostgreSQL (modelo de 7 tablas: web/Modelo bd/schema.sql).
+"""API de Seguimiento CEJ sobre PostgreSQL (modelo: web/Modelo bd/schema.sql).
 
 Arranque:  uvicorn app:app --reload --port 8000      (desde la carpeta backend/)
 La web (Vite, puerto 5173) redirige /api/v1 a este servidor.
@@ -8,30 +8,27 @@ tabla `usuario`. Cada consulta filtra por el abogado de la sesión: nadie ve lo 
 """
 
 import os
-from contextlib import contextmanager
+import re
 from datetime import date, datetime
 from typing import Optional
 
 import psycopg
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Response
 from fastapi.responses import JSONResponse
-from psycopg.rows import dict_row
 from pydantic import BaseModel
 
-from seguridad import CLAVE_FALSA, hash_token, nuevo_token, verificar_clave
+import actualizaciones
+from comun import db, no_encontrado, usuario_actual, usuario_de_cookie
+from seguridad import CLAVE_FALSA, cifrar_clave, hash_token, nuevo_token, verificar_clave
 
-DB_URL = os.environ.get("CEJ_DB_URL", "postgresql://postgres:postgres@localhost:5432/cej")
+CODIGO_CEJ = re.compile(r"^\d{5}-\d{4}-\d{1,4}-\d{4}-[A-Z]{2}-[A-Z]{2}-\d{1,3}$")
 COOKIE = "cej_sesion"
 DIAS_SESION = 30
 COOKIE_SEGURA = os.environ.get("CEJ_COOKIE_SECURE", "0") == "1"  # 1 en producción (solo HTTPS)
 
-app = FastAPI(title="Seguimiento CEJ", version="0.2.0")
-
-
-@contextmanager
-def db():
-    with psycopg.connect(DB_URL, row_factory=dict_row) as con:
-        yield con
+app = FastAPI(title="Seguimiento CEJ", version="0.3.0")
+app.include_router(actualizaciones.router)
+app.include_router(actualizaciones.router_ext)
 
 
 @app.exception_handler(psycopg.OperationalError)
@@ -45,31 +42,7 @@ def error_http(_req, exc: HTTPException):
     return JSONResponse(status_code=exc.status_code, content={"detalle": exc.detail})
 
 
-def no_encontrado(que: str):
-    raise HTTPException(status_code=404, detail=f"No encontramos ese {que}.")
-
-
 # ── Sesión ─────────────────────────────────────────────────────────────────────
-
-def usuario_de_cookie(con, token: Optional[str]):
-    if not token:
-        return None
-    return con.execute(
-        """SELECT u.id, u.email, u.nombre, u.plan, u.plan_vence, u.activo
-           FROM sesion s JOIN usuario u ON u.id = s.usuario_id
-           WHERE s.token_hash = %(t)s AND s.expira_en > now() AND u.activo""",
-        {"t": hash_token(token)},
-    ).fetchone()
-
-
-def usuario_actual(cej_sesion: Optional[str] = Cookie(default=None)) -> int:
-    """Dependencia de cada endpoint privado: devuelve el id del abogado de la sesión."""
-    with db() as con:
-        u = usuario_de_cookie(con, cej_sesion)
-    if not u:
-        raise HTTPException(status_code=401, detail="Tu sesión expiró. Vuelve a entrar.")
-    return u["id"]
-
 
 class Credenciales(BaseModel):
     email: str
@@ -118,6 +91,79 @@ def salir(cej_sesion: Optional[str] = Cookie(default=None)):
     return r
 
 
+# ── Perfil del abogado (sus datos y los que pide el CEJ) ───────────────────────
+
+SELECT_PERFIL = """SELECT id, email, nombre, plan, plan_vence, activo, tipo_documento, numero_documento,
+                          codigo_verificacion, fecha_emision, fecha_nacimiento
+                   FROM usuario WHERE id = %(u)s"""
+
+
+@app.get("/api/v1/perfil")
+def ver_perfil(u: int = Depends(usuario_actual)):
+    with db() as con:
+        return con.execute(SELECT_PERFIL, {"u": u}).fetchone()
+
+
+class EdicionPerfil(BaseModel):
+    nombre: Optional[str] = None
+    tipo_documento: Optional[str] = None
+    numero_documento: Optional[str] = None
+    codigo_verificacion: Optional[str] = None
+    fecha_emision: Optional[date] = None
+    fecha_nacimiento: Optional[date] = None
+
+
+@app.patch("/api/v1/perfil")
+def editar_perfil(datos: EdicionPerfil, u: int = Depends(usuario_actual)):
+    cambios = datos.model_dump(exclude_unset=True)
+    for k in ("nombre", "tipo_documento", "numero_documento", "codigo_verificacion"):
+        if isinstance(cambios.get(k), str):
+            cambios[k] = cambios[k].strip() or None
+    if "nombre" in cambios and not cambios["nombre"]:
+        raise HTTPException(status_code=400, detail="Escribe tu nombre.")
+    if cambios.get("tipo_documento") not in (None, "DNI", "CE"):
+        raise HTTPException(status_code=400, detail="El tipo de documento debe ser DNI o CE.")
+    tipo = cambios.get("tipo_documento") or "DNI"
+    num = cambios.get("numero_documento")
+    if num and tipo == "DNI" and not re.fullmatch(r"\d{8}", num):
+        raise HTTPException(status_code=400, detail="El DNI debe tener 8 dígitos.")
+    if num and tipo == "CE" and not re.fullmatch(r"[A-Za-z0-9]{6,12}", num):
+        raise HTTPException(status_code=400, detail="El carné de extranjería debe tener de 6 a 12 caracteres.")
+    ver = cambios.get("codigo_verificacion")
+    if ver and not re.fullmatch(r"[0-9A-Za-z]", ver):
+        raise HTTPException(status_code=400, detail="El código de verificación es un solo dígito o letra.")
+    hoy = date.today()
+    emi, nac = cambios.get("fecha_emision"), cambios.get("fecha_nacimiento")
+    if emi and emi > hoy:
+        raise HTTPException(status_code=400, detail="La fecha de emisión no puede ser futura.")
+    if nac and nac > hoy:
+        raise HTTPException(status_code=400, detail="La fecha de nacimiento no puede ser futura.")
+    if emi and nac and emi < nac:
+        raise HTTPException(status_code=400, detail="La fecha de emisión no puede ser anterior a la de nacimiento.")
+    with db() as con:
+        if cambios:
+            sets = ", ".join(f"{k} = %({k})s" for k in cambios)  # claves fijas del modelo, no del usuario
+            con.execute(f"UPDATE usuario SET {sets} WHERE id = %(u)s", {**cambios, "u": u})
+        return con.execute(SELECT_PERFIL, {"u": u}).fetchone()
+
+
+class CambioClave(BaseModel):
+    actual: str
+    nueva: str
+
+
+@app.post("/api/v1/perfil/clave", status_code=204)
+def cambiar_clave(datos: CambioClave, u: int = Depends(usuario_actual)):
+    if len(datos.nueva) < 8:
+        raise HTTPException(status_code=400, detail="La contraseña nueva debe tener al menos 8 caracteres.")
+    with db() as con:
+        fila = con.execute("SELECT clave_hash FROM usuario WHERE id = %(u)s", {"u": u}).fetchone()
+        if not verificar_clave(datos.actual, fila["clave_hash"]):
+            raise HTTPException(status_code=400, detail="La contraseña actual no es correcta.")
+        con.execute("UPDATE usuario SET clave_hash = %(h)s WHERE id = %(u)s", {"h": cifrar_clave(datos.nueva), "u": u})
+    return Response(status_code=204)
+
+
 # ── Expedientes ────────────────────────────────────────────────────────────────
 
 SELECT_EXPEDIENTE = """
@@ -127,6 +173,7 @@ SELECT * FROM (
          COALESCE(e.estado, '—') AS estado, COALESCE(e.etapa, '—') AS etapa,
          COALESCE(e.demandante, '—') AS demandante, COALESCE(e.demandado, '—') AS demandado,
          COALESCE(e.alias, '') AS alias, COALESCE(e.cliente, '') AS cliente,
+         COALESCE(e.parte_consulta, '') AS parte_consulta,
          e.etiquetas, e.urgente, e.ultima_consulta, e.estado_sync,
          (SELECT count(*) FROM novedad n WHERE n.expediente_id = e.id AND NOT n.leida)::int AS novedades_sin_leer,
          (SELECT count(*) FROM cuaderno c WHERE c.expediente_id = e.id)::int AS cuadernos
@@ -192,18 +239,27 @@ def detalle_expediente(eid: int, u: int = Depends(usuario_actual)):
 
 class AltaExpediente(BaseModel):
     codigo: str
+    parte: str          # apellido o razón social de una de las partes: el CEJ lo exige
     cliente: str = ""
 
 
 @app.post("/api/v1/expedientes", status_code=201)
 def agregar_expediente(datos: AltaExpediente, u: int = Depends(usuario_actual)):
     codigo = datos.codigo.strip().upper()
+    if not CODIGO_CEJ.match(codigo):
+        raise HTTPException(status_code=400, detail="El código debe tener 7 partes, por ejemplo 00376-2016-0-1706-JR-CO-08.")
+    # Forma única: el cuaderno «000», «00» o «0» es el mismo (así lo escribe el CEJ en sus reportes).
+    p = codigo.split("-")
+    p[2] = str(int(p[2]))
+    codigo = "-".join(p)
+    if len(datos.parte.strip()) < 2:
+        raise HTTPException(status_code=400, detail="Escribe el apellido o la razón social de una de las partes.")
     with db() as con:
         try:
             fila = con.execute(
-                """INSERT INTO expediente (usuario_id, codigo, cliente) VALUES (%(u)s, %(c)s, NULLIF(%(cli)s, ''))
-                   RETURNING id""",
-                {"u": u, "c": codigo, "cli": datos.cliente.strip()},
+                """INSERT INTO expediente (usuario_id, codigo, cliente, parte_consulta)
+                   VALUES (%(u)s, %(c)s, NULLIF(%(cli)s, ''), %(p)s) RETURNING id""",
+                {"u": u, "c": codigo, "cli": datos.cliente.strip(), "p": datos.parte.strip()},
             ).fetchone()
         except psycopg.errors.UniqueViolation:
             raise HTTPException(status_code=409, detail="Ya sigues un expediente con ese código.")
@@ -215,6 +271,7 @@ class EdicionExpediente(BaseModel):
     cliente: Optional[str] = None
     etiquetas: Optional[list[str]] = None
     urgente: Optional[bool] = None
+    parte_consulta: Optional[str] = None
 
 
 @app.patch("/api/v1/expedientes/{eid}", status_code=204)
