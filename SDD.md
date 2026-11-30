@@ -1,7 +1,7 @@
 # SDD — Plataforma de Seguimiento de Expedientes CEJ
 
 Versión 3 · 27/11/2026 · Reemplaza al PDF del 25/11/2026 (modelo con estudios, roles y rondas, y consulta desde una extensión).
-Documentos hermanos: [`modelo_datos.md`](modelo_datos.md) (detalle de las 5 tablas) y [`PLAN_DE_TRABAJO.md`](PLAN_DE_TRABAJO.md) (calendario y reparto).
+Documentos hermanos: [`modelo_datos.md`](modelo_datos.md) (detalle de las 7 tablas) y [`PLAN_DE_TRABAJO.md`](PLAN_DE_TRABAJO.md) (calendario y reparto).
 
 ## Cambios respecto a la versión 1
 
@@ -12,7 +12,8 @@ Documentos hermanos: [`modelo_datos.md`](modelo_datos.md) (detalle de las 5 tabl
 | Roles | admin, abogado, asistente | Ninguno: cada usuario ve solo lo suyo |
 | Expediente | Único por código y estudio, compartido por suscripciones | Una fila por abogado: `UNIQUE(usuario_id, codigo)` |
 | Actualización | Rondas por estudio, frecuencia por expediente | Una vez cada mañana, todos los expedientes |
-| Tablas | 13 | 5: `usuario`, `expediente`, `acto`, `consulta`, `novedad` |
+| Tablas | 13 | 7: `usuario`, `sesion`, `expediente`, `cuaderno`, `acto`, `consulta`, `novedad` |
+| Cuadernos | No existían | Un expediente tiene 1 a 3 cuadernos y cada cuaderno sus propios actos (`cuaderno` entre `expediente` y `acto`) |
 | Quién consulta el CEJ | Extensión en el navegador del operador | El servidor, con un navegador automatizado; la web solo manda la petición y muestra el CAPTCHA |
 | Contenido guardado | Actos, partes, notificaciones | Datos principales y actos hasta la sumilla; las notificaciones del CEJ no se guardan |
 | Ingresos | Por estudio | Suscripción por abogado (`plan`, `plan_vence`) |
@@ -35,6 +36,7 @@ Cada abogado carga sus expedientes una vez. Cada mañana la plataforma los actua
 |---|---|
 | CEJ | Consulta de Expedientes Judiciales del Poder Judicial (cej.pj.gob.pe) |
 | Expediente | Proceso judicial con código de 7 partes, p. ej. 00376-2016-0-1706-JR-CO-08 |
+| Cuaderno | Parte del expediente que muestra el CEJ (principal, cautelar…); cada uno tiene sus propios actos |
 | Acto | Recuadro numerado del seguimiento: fecha, resolución, acto, sumilla |
 | Huella | Hash del contenido de un acto, para saber si ya se vio |
 | Worker | Proceso del servidor que abre el CEJ con un navegador automatizado, rellena el formulario y trae el reporte |
@@ -106,7 +108,7 @@ Se eliminan de la versión 1: invitación de usuarios y roles, suscripciones com
 | RNF-03 | Rendimiento de la web | Listado y detalle en menos de 1 s con 2 000 expedientes por abogado |
 | RNF-04 | Disponibilidad | 99 % mensual en horario laboral (lun–sáb, 7:00–21:00, hora de Lima) |
 | RNF-05 | Durabilidad | Respaldo diario con 30 días de retención; el HTML crudo de cada consulta se conserva para reprocesar |
-| RNF-06 | Seguridad | HTTPS en todo, contraseñas con Argon2, sesiones con expiración, aislamiento estricto por abogado |
+| RNF-06 | Seguridad | HTTPS en todo, contraseñas con hash lento (scrypt hoy; Argon2 por decidir), sesiones con expiración de 30 días en cookie httpOnly, aislamiento estricto por abogado |
 | RNF-07 | Privacidad | Ley 29733 de Protección de Datos Personales; los datos de un abogado solo los ve él |
 | RNF-08 | Mantenibilidad | El parser se prueba contra HTML real guardado; un cambio del CEJ se detecta por alerta |
 | RNF-09 | Observabilidad | Métricas de la actualización diaria (consultas, éxitos, fallos, tiempo por CAPTCHA); alerta si `error_parser` supera el 5 % |
@@ -180,30 +182,35 @@ La web solo habla con la API. El worker lee el CAPTCHA del CEJ, se lo pasa a la 
 
 ## 8. Modelo de datos
 
-Cinco tablas (detalle y reglas en [`modelo_datos.md`](modelo_datos.md)). Base de datos: PostgreSQL.
+Siete tablas (detalle y reglas en [`modelo_datos.md`](modelo_datos.md)). Base de datos: PostgreSQL.
 
 ```
-usuario ──< expediente ──< acto
-   │            │  └────< novedad >── acto (opcional)
-   └──< consulta >┘
+usuario ──< sesion
+   │
+   └──< expediente ──< cuaderno ──< acto
+            │  └────────< novedad >── acto, cuaderno (opcionales)
+            └──< consulta
 ```
 
 | Tabla | Campos clave | Notas |
 |---|---|---|
-| `usuario` | id, email, nombre, plan, plan_vence, activo | El plan que paga el abogado va aquí |
+| `usuario` | id, email, nombre, clave_hash, plan, plan_vence, activo | El plan que paga el abogado va aquí; correo único sin distinguir mayúsculas |
+| `sesion` | token_hash, usuario_id, creada_en, expira_en | Solo se guarda el SHA-256 del token de la cookie; dura 30 días |
 | `expediente` | id, usuario_id, codigo, organo, juez, estado, etapa, demandante, demandado, alias, cliente, etiquetas, urgente, ultima_consulta, estado_sync | `UNIQUE(usuario_id, codigo)`; `estado_sync`: ok, en_cola, error, requiere_revision |
-| `acto` | id, expediente_id, numero, fecha_resolucion, resolucion, acto, tipo_notificacion, fojas, proveido, sumilla, huella, primera_consulta_id | Solo hasta la sumilla |
-| `consulta` | id, expediente_id, usuario_id, inicio, resultado, paginas_leidas, actos_encontrados, html_uri | Resultado: ok, captcha_fallido, bloqueado, sin_resultados, error_parser |
-| `novedad` | id, expediente_id, tipo, acto_id, detalle, leida, leida_en, creada_en | Tipo: acto_nuevo, acto_modificado, cambio_estado, cambio_etapa, cambio_juez |
+| `cuaderno` | id, expediente_id, codigo, nombre, orden, primera_consulta_id | Se crea al leer el CEJ, no lo escribe el abogado; `UNIQUE(expediente_id, codigo)` |
+| `acto` | id, cuaderno_id, numero, fecha_resolucion, resolucion, acto, tipo_notificacion, fojas, proveido, sumilla, huella, primera_consulta_id | Solo hasta la sumilla |
+| `consulta` | id, expediente_id, usuario_id, inicio, resultado, cuadernos_leidos, paginas_leidas, actos_encontrados, html_uri | Resultado: ok, captcha_fallido, bloqueado, sin_resultados, error_parser |
+| `novedad` | id, expediente_id, tipo, acto_id, detalle, leida, leida_en, creada_en | Tipo: acto_nuevo, acto_modificado, cuaderno_nuevo, cambio_estado, cambio_etapa, cambio_juez; `cuaderno_id` opcional |
 
 Reglas:
 1. La primera consulta fija la línea base: no genera novedades.
-2. Se leen todos los recuadros del reporte; `paginas_leidas` registra las páginas del paginador que contenían actos.
-3. Un acto ausente en una consulta nueva no se borra: se marca para revisión.
-4. Los datos de identidad del consultante (DNI, etc.) nunca se guardan.
-5. Las notificaciones del CEJ (tarjetas y ventanas «Más detalles») no se guardan.
+2. Se leen todos los cuadernos y, en cada uno, todos los recuadros; `cuadernos_leidos` y `paginas_leidas` lo registran.
+3. Un cuaderno que aparece después de la línea base genera una novedad `cuaderno_nuevo`; sus actos forman su propia línea base.
+4. Un cuaderno o un acto ausente en una consulta nueva no se borra: se marca para revisión.
+5. Los datos de identidad del consultante (DNI, etc.) nunca se guardan.
+6. Las notificaciones del CEJ (tarjetas y ventanas «Más detalles») no se guardan.
 
-**Punto abierto con Choto.** `modelo_datos.md` define `UNIQUE(expediente_id, numero)` y trata un `numero` con otra huella como modificación. Como `numero` cambia al llegar actos nuevos (3.1), esa regla marcaría casi todos los actos como modificados. Propuesta: la identidad del acto es su huella de contenido; `numero` se guarda solo como posición, sin restricción de unicidad, y una modificación se detecta por el orden desde el más antiguo. Se cierra con los 20 reportes reales.
+**Punto abierto con Choto.** `modelo_datos.md` define `UNIQUE(cuaderno_id, numero)` y trata un `numero` con otra huella como modificación. Como `numero` cambia al llegar actos nuevos (3.1), esa regla marcaría casi todos los actos como modificados. Propuesta: la identidad del acto es su huella de contenido; `numero` se guarda solo como posición, sin restricción de unicidad, y una modificación se detecta por el orden desde el más antiguo. Se cierra con los 20 reportes reales.
 
 El HTML crudo de cada consulta va a almacenamiento de objetos referenciado por `consulta.html_uri`, y no se sube al repositorio.
 
@@ -318,7 +325,7 @@ Calendario de 8 semanas desde el lunes 30/11/2026. Detalle y casillas en `PLAN_D
 | Área | Choto (A) · Backend y datos | Lian (B) · Web |
 |---|---|---|
 | Carpetas propias | `backend/`, `migraciones/`, `infra/` | `web/` (y `extension/` como herramienta de pruebas hasta que exista la API) |
-| Fase 0 | Parser y huella con reportes reales; esquema de 5 tablas | Selectores, 20 reportes reales, tiempo por CAPTCHA, prueba de bloqueo desde un servidor |
+| Fase 0 | Parser y huella con reportes reales; esquema de 7 tablas | Selectores, 20 reportes reales, tiempo por CAPTCHA, prueba de bloqueo desde un servidor |
 | Contrato y andamiaje | `openapi.yaml`, auth, repositorio con CI | Esqueleto de `web/` y maqueta con mock (hecho) |
 | Actualización | Worker de consulta, endpoints, planificador, cola, procesador | Pantalla de CAPTCHA con progreso en vivo, panel «Mis expedientes», bloqueo por plan vencido |
 | Avisos | Correo diario, control de plan | Bandeja de novedades, detalle con línea de tiempo, configuración y plan |

@@ -1,6 +1,6 @@
 # Plan de trabajo — Plataforma de seguimiento de expedientes CEJ
 
-Documento vivo. Base: `SDD — Plataforma de Seguimiento de Expedientes CEJ.pdf` y `modelo_datos.md` (versión simplificada de 5 tablas).
+Documento vivo. Base: `SDD — Plataforma de Seguimiento de Expedientes CEJ.pdf` y `modelo_datos.md` (7 tablas, con `cuaderno` y `sesion`).
 Los plazos son estimaciones y se ajustan al cerrar la Fase 0.
 
 ## Equipo
@@ -32,7 +32,7 @@ Cada abogado carga sus expedientes una vez. Cada mañana la plataforma los actua
 - [ ] Corregir `parsear_reporte` para leer solo los recuadros numerados (`pnlSeguimiento`) e ignorar las ventanas de notificación (`myModal-*`).
 - [ ] Leer todas las páginas del paginador y calcular la huella con `numero`.
 - [ ] Pruebas con HTML real guardado (sin subir esos HTML al repo).
-- [ ] Esquema de las 5 tablas y script de migración. Los 288 actos actuales se descartan.
+- [x] Esquema de las 7 tablas (`backend/preparar_base.py`, rama `cuadernos-login-backend`). [ ] Script de migración. Los 288 actos actuales se descartan.
 
 **Lian (B)**
 - [ ] Verificar los selectores del formulario del CEJ con `--inspect`.
@@ -105,7 +105,7 @@ Cada abogado carga sus expedientes una vez. Cada mañana la plataforma los actua
 | 4 | Revisión legal de los términos de uso del CEJ | Ambos | Antes del piloto | Lanzamiento |
 | 5 | ~~Actualizar el SDD al modelo de 5 tablas~~ **Hecho 27/11** (`SDD.md`, versión 3) | Lian | — | Documentación |
 | 6 | Qué hacer si el CEJ muestra la verificación de Radware en el servidor: solo pausar y avisar, o dar al abogado alguna vía para completarla | Ambos | Tras la prueba de bloqueo de la Fase 0 | Flujo, worker |
-| 7 | Regla de identidad del acto: `modelo_datos.md` usa `UNIQUE(expediente_id, numero)`, pero `numero` cambia al llegar actos nuevos; propuesta: identidad por huella de contenido (SDD 8) | Ambos | Al cerrar la Fase 0 | Esquema, detección de novedades |
+| 7 | Regla de identidad del acto: `modelo_datos.md` usa `UNIQUE(cuaderno_id, numero)`, pero `numero` cambia al llegar actos nuevos; propuesta: identidad por huella de contenido (SDD 8) | Ambos | Al cerrar la Fase 0 | Esquema, detección de novedades |
 | 8 | Quién construye el worker de consulta (propuesto: Choto) y qué se hace con `extension/` cuando exista la API | Ambos | Antes de la semana 4 | Backend, repositorio |
 
 ## Riesgos principales

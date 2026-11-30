@@ -40,17 +40,23 @@ from pathlib import Path
 CEJ_URL = "https://cej.pj.gob.pe/cej/forms/busquedaform.html"
 
 # ----------------------------------------------------------------------------
-# SELECTORES - POR VERIFICAR con --inspect (ajústalos según inspect.json)
+# SELECTORES - verificados contra el CEJ real el 29/11/2026 (formulario Angular).
+# Los siete campos del código son <input type="text">, no <select>.
+# "ver_detalle" sigue SIN verificar: solo aparece después de resolver el captcha.
 # ----------------------------------------------------------------------------
 SEL = {
     "tab_codigo": "text=Por Código de Expediente",
-    "distprov": "#cod_distprov",       # select Distrito Judicial / Provincia
+    "distprov": "#cod_distprov",       # texto, 4 dígitos (distrito judicial + provincia)
     "expediente": "#cod_expediente",   # número (5 dígitos)
     "anio": "#cod_anio",
     "incidente": "#cod_incidente",
-    "organo": "#cod_organo",           # JR, SP, ...
+    "organo": "#cod_organo",           # texto, 2 letras: JR, SP, ...
     "especialidad": "#cod_especialidad",
     "instancia": "#cod_instancia",     # número del órgano
+    "parte": "#parte",                 # opcional: apellidos o razón social de la parte
+    "captcha_img": "#captcha_image",   # imagen del captcha (/cej/Captcha.jpg), 4 caracteres
+    "captcha_input": "#codigoCaptcha",
+    "captcha_recargar": "#btnReload",
     "consultar": "#consultarExpedientes",
     "ver_detalle": "button[title*='detalle' i], a[title*='detalle' i], input[title*='detalle' i]",
 }
@@ -308,19 +314,12 @@ def rellenar(page, c: Codigo) -> bool:
     ok = True
     ok &= intentar(lambda: page.click(SEL["tab_codigo"], timeout=4000), "abrir la pestaña 'Por Código de Expediente'")
 
-    def sel(clave: str, valor: str):
-        loc = page.locator(SEL[clave]).first
-        try:
-            loc.select_option(value=valor, timeout=3000)
-        except Exception:
-            loc.select_option(label=re.compile(re.escape(valor), re.I), timeout=3000)
-
-    ok &= intentar(lambda: sel("distprov", c.distprov), f"elegir distrito/provincia {c.distprov}")
+    ok &= intentar(lambda: page.fill(SEL["distprov"], c.distprov, timeout=3000), f"escribir distrito/provincia {c.distprov}")
     ok &= intentar(lambda: page.fill(SEL["expediente"], c.expediente, timeout=3000), "escribir el número")
     ok &= intentar(lambda: page.fill(SEL["anio"], c.anio, timeout=3000), "escribir el año")
     ok &= intentar(lambda: page.fill(SEL["incidente"], c.incidente, timeout=3000), "escribir el incidente")
-    ok &= intentar(lambda: sel("organo", c.organo), f"elegir órgano {c.organo}")
-    ok &= intentar(lambda: sel("especialidad", c.especialidad), f"elegir especialidad {c.especialidad}")
+    ok &= intentar(lambda: page.fill(SEL["organo"], c.organo, timeout=3000), f"escribir órgano {c.organo}")
+    ok &= intentar(lambda: page.fill(SEL["especialidad"], c.especialidad, timeout=3000), f"escribir especialidad {c.especialidad}")
     ok &= intentar(lambda: page.fill(SEL["instancia"], c.instancia, timeout=3000), "escribir la instancia")
     return bool(ok)
 
