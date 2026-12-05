@@ -2,15 +2,21 @@
 
 Por qué la extensión: el CEJ protege su página con Radware, que no deja pasar a un navegador
 automatizado. La extensión trabaja en el Edge/Chrome normal del abogado (donde él mismo entra al CEJ)
-y solo hace lo repetitivo: rellenar el formulario, mostrar el CAPTCHA en la web y traer los reportes.
-No resuelve CAPTCHAs ni evade verificaciones: si el CEJ pide verificación, la completa el abogado.
+y solo hace lo repetitivo: rellenar el formulario, resolver el CAPTCHA y traer los reportes.
+El CAPTCHA lo lee captcha_ocr.py (OCR local) y se envía solo (CEJ_CAPTCHA_AUTO=0: solo se sugiere en la
+web); si el OCR no da texto, lo escribe el abogado en la web. No evade la verificación de seguridad
+(Radware): si el CEJ la pide, la completa el abogado.
 
 Flujo por expediente:
 1. El hilo de la actualización publica un `trabajo` (código, parte y un token de un solo uso).
 2. La página /actualizar de la web se lo pasa a la extensión, que abre una pestaña del CEJ.
 3. La extensión habla con /api/v1/ext/* usando el token: manda la imagen del CAPTCHA, recoge el texto
-   que escribió el abogado y, al final, envía el HTML de cada cuaderno.
+   que leyó el OCR (o que escribió el abogado) y, al final, envía el HTML de cada cuaderno.
 4. procesador.py guarda cuadernos, actos y novedades.
+
+Un expediente recién agregado (alta) no existe en la base hasta que su primera consulta sale bien:
+viaja en memoria con id None y se inserta en la misma transacción que sus cuadernos. Si la consulta
+falla, se cancela o nadie responde, no queda nada guardado.
 
 El documento de identidad, si el CEJ lo pide, va de la web a la extensión directamente: no pasa por aquí.
 """
@@ -32,7 +38,14 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Response
 from pydantic import BaseModel
 
+import psycopg
+
 import procesador
+
+try:  # opcional: sin ddddocr/OpenCV no hay sugerencia de CAPTCHA
+    import captcha_ocr
+except ImportError:
+    captcha_ocr = None
 from cej_parser import parsear_reporte, partes_codigo
 from comun import db, usuario_actual
 
@@ -40,7 +53,9 @@ PAUSA_MIN = float(os.environ.get("CEJ_PAUSA_MIN", "20"))   # RNF-01: 20–45 s e
 PAUSA_MAX = float(os.environ.get("CEJ_PAUSA_MAX", "45"))
 CEJ_URL = os.environ.get("CEJ_URL", "https://cej.pj.gob.pe/cej/forms/busquedaform.html")
 API_PUBLICA = os.environ.get("CEJ_API_PUBLICA", "http://127.0.0.1:8000")   # adonde llama la extensión
-ESPERA_PERSONA_S = 10 * 60      # sin noticias en 10 min (CAPTCHA sin escribir, pestaña cerrada…): se abandona
+# El OCR (captcha_ocr.py) escribe y envía el CAPTCHA solo. CEJ_CAPTCHA_AUTO=0: solo lo sugiere en la web.
+CAPTCHA_AUTO = os.environ.get("CEJ_CAPTCHA_AUTO", "1") != "0"
+ESPERA_PERSONA_S = 10 * 60     # sin noticias en 10 min (CAPTCHA sin escribir, pestaña cerrada…): se abandona
 AVISO_EXTENSION_S = 45          # si la extensión no da señales en este tiempo, la web lo avisa
 CARPETA_HTML = Path(__file__).resolve().parent / "salida" / "html"   # HTML crudo (datos de terceros: no se sube)
 
@@ -67,7 +82,7 @@ class Actualizacion:
         self.trabajo: Optional[dict] = None
         self.estado = {
             "fase": "iniciando", "total": len(expedientes), "hechos": 0, "fallidos": 0,
-            "actual": None, "actual_nombre": None, "captcha_img": None, "intento": 1,
+            "actual": None, "actual_nombre": None, "captcha_img": None, "captcha_sugerencia": None, "intento": 1,
             "mensaje": "", "resultados": [], "trabajo": None,
         }
 
@@ -151,7 +166,7 @@ class Actualizacion:
             return
         token = secrets.token_urlsafe(24)
         self.trabajo = {"id": secrets.token_hex(8), "token": token, "api": API_PUBLICA, "cej_url": CEJ_URL,
-                        "expediente_id": exp["id"], "codigo_completo": exp["codigo"],
+                        "expediente_id": exp["id"] or 0, "codigo_completo": exp["codigo"],
                         "codigo": partes_codigo(exp["codigo"]), "parte": parte.upper(),
                         **({"identidad": self.identidad} if self.identidad else {})}
         with _lock:
@@ -183,8 +198,9 @@ class Actualizacion:
             if tipo == "_cancelar":
                 raise Cancelada()
             if tipo == "captcha":
-                self._set(fase="esperando_captcha", captcha_img=ev.get("img"), intento=ev.get("intento") or 1,
-                          mensaje=ev.get("detalle") or "")
+                self._set(fase="esperando_captcha", captcha_img=ev.get("img"), captcha_sugerencia=None,
+                          intento=ev.get("intento") or 1, mensaje=ev.get("detalle") or "")
+                threading.Thread(target=self._sugerir_captcha, args=(ev.get("img"),), daemon=True).start()
             elif tipo == "progreso":
                 self._set(fase="consultando", mensaje=ev.get("detalle") or "Consultando el CEJ…")
             elif tipo == "verificacion":
@@ -200,10 +216,25 @@ class Actualizacion:
             elif tipo == "error":
                 uri = self._guardar_html(exp, [("error.html", ev["html"])] if ev.get("html") else [])
                 resultado = ev.get("resultado") if ev.get("resultado") in procesador.ESTADO_POR_RESULTADO else "error_parser"
-                with db() as con:
-                    procesador.registrar_fallo(con, exp, self.usuario_id, resultado, uri)
+                self._registrar_fallo(exp, resultado, uri)
                 self._fin(exp, resultado, ev.get("detalle") or "La consulta no terminó.", uri, 0)
                 return
+
+    def _sugerir_captcha(self, img: Optional[str]):
+        """Lee la imagen con OCR. Con CAPTCHA_AUTO lo envía como si lo hubiera escrito el abogado (si falla, la
+        extensión trae otra imagen y se vuelve a leer, hasta sus 3 intentos); si no, queda como sugerencia.
+        Si el OCR no da texto, el campo de la web queda para escribirlo a mano."""
+        texto = captcha_ocr.sugerir(img) if captcha_ocr else None
+        if not texto:
+            return
+        with self._lock:
+            if self.estado["captcha_img"] != img or self.estado["fase"] != "esperando_captcha":
+                return   # llegó otra imagen, o alguien ya lo escribió a mano
+            self.estado["captcha_sugerencia"] = texto
+            if CAPTCHA_AUTO:
+                self._captcha = texto
+                self.estado.update(fase="consultando", captcha_img=None,
+                                   mensaje=f"CAPTCHA leído automáticamente ({texto}). Consultando el CEJ…")
 
     def _procesar(self, exp: dict, ev: dict):
         self._set(fase="consultando", captcha_img=None, mensaje="Guardando cuadernos y actos…")
@@ -219,18 +250,39 @@ class Actualizacion:
                 cuadernos.append(d)
             if not cuadernos or not any(c["actos"] or c["organo"] for c in cuadernos):
                 raise ValueError("el reporte no tiene datos ni actos reconocibles")
+            # Un alta se inserta aquí, en la misma transacción que sus cuadernos: si algo falla, no queda nada.
             with db() as con:
-                res = procesador.registrar_ok(con, exp, self.usuario_id, cuadernos, uri)
+                if exp["id"] is None:
+                    exp["id"] = con.execute(
+                        """INSERT INTO expediente (usuario_id, codigo, cliente, parte_consulta)
+                           VALUES (%(u)s, %(c)s, NULLIF(%(cli)s, ''), %(p)s) RETURNING id""",
+                        {"u": self.usuario_id, "c": exp["codigo"], "cli": exp.get("cliente") or "",
+                         "p": exp["parte_consulta"]}).fetchone()["id"]
+                try:
+                    res = procesador.registrar_ok(con, exp, self.usuario_id, cuadernos, uri)
+                except Exception:
+                    if exp.get("alta"):
+                        exp["id"] = None   # la transacción se deshace: el alta no llegó a guardarse
+                    raise
         except Exception as e:
+            if exp.get("alta") and isinstance(e, psycopg.errors.UniqueViolation):
+                # Mientras se consultaba, el mismo código se agregó por otro lado.
+                self._fin(exp, "error_parser", "Ya sigues un expediente con ese código.", uri, 0)
+                return
             traceback.print_exc()
-            with db() as con:
-                procesador.registrar_fallo(con, exp, self.usuario_id, "error_parser", uri)
+            self._registrar_fallo(exp, "error_parser", uri)
             self._fin(exp, "error_parser", f"No pude leer el reporte: {e}", uri, 0)
             return
         detalle = (f"{res['cuadernos']} cuaderno(s), {res['actos']} actos. " +
                    ("Primera consulta: queda como base." if res["linea_base"] else
                     f"{res['novedades']} novedad(es)." if res["novedades"] else "Sin cambios."))
         self._fin(exp, "ok", detalle, uri, res["novedades"])
+
+    def _registrar_fallo(self, exp: dict, resultado: str, uri: Optional[str]):
+        if exp["id"] is None:
+            return   # alta que no salió bien: no se guarda el expediente ni su consulta
+        with db() as con:
+            procesador.registrar_fallo(con, exp, self.usuario_id, resultado, uri)
 
     def _fin(self, exp: dict, resultado: str, detalle: str, uri: Optional[str], novedades: int):
         self._soltar_trabajo()
@@ -245,7 +297,7 @@ class Actualizacion:
     def _guardar_html(self, exp: dict, htmls: list[tuple[str, str]]) -> Optional[str]:
         if not htmls:
             return None
-        carpeta = CARPETA_HTML / str(exp["id"]) / datetime.now().strftime("%Y%m%d_%H%M%S")
+        carpeta = CARPETA_HTML / (str(exp["id"]) if exp["id"] else "alta_" + exp["codigo"]) / datetime.now().strftime("%Y%m%d_%H%M%S")
         carpeta.mkdir(parents=True, exist_ok=True)
         for nombre, html in htmls:
             (carpeta / re.sub(r"[^\w.-]", "_", nombre)).write_text(html, encoding="utf-8")
@@ -265,7 +317,8 @@ def _identidad(p: Optional[dict]) -> Optional[dict]:
 
 def _inactiva() -> dict:
     return {"fase": "inactiva", "total": 0, "hechos": 0, "fallidos": 0, "actual": None, "actual_nombre": None,
-            "captcha_img": None, "intento": 1, "mensaje": "", "resultados": [], "trabajo": None}
+            "captcha_img": None, "captcha_sugerencia": None, "intento": 1, "mensaje": "", "resultados": [],
+            "trabajo": None}
 
 
 def _actual(u: int) -> Optional[Actualizacion]:
@@ -304,6 +357,24 @@ def iniciar(datos: Inicio, u: int = Depends(usuario_actual)):
         a = Actualizacion(u, exps, _identidad(perfil))
         _actuales[u] = a
     threading.Thread(target=a.ejecutar, name=f"actualizacion-{u}", daemon=True).start()
+    return a.foto()
+
+
+def iniciar_alta(u: int, codigo: str, parte: str, cliente: str) -> dict:
+    """Consulta en el CEJ un expediente que aún no está en la base; solo se guarda si la consulta sale bien."""
+    exp = {"id": None, "alta": True, "codigo": codigo, "alias": None, "cliente": cliente, "parte_consulta": parte,
+           "estado": None, "etapa": None, "juez": None, "demandante": None}
+    with _lock:
+        a = _actuales.get(u)
+        if a and a.activa:
+            a.cancelar()
+        with db() as con:
+            perfil = con.execute(
+                """SELECT tipo_documento, numero_documento, codigo_verificacion, fecha_emision, fecha_nacimiento
+                   FROM usuario WHERE id = %(u)s""", {"u": u}).fetchone()
+        a = Actualizacion(u, [exp], _identidad(perfil))
+        _actuales[u] = a
+    threading.Thread(target=a.ejecutar, name=f"alta-{u}", daemon=True).start()
     return a.foto()
 
 

@@ -126,7 +126,7 @@ export type FaseActualizacion =
 export type ResultadoConsulta = Consulta["resultado"];
 
 export interface ResultadoActualizacion {
-  expediente_id: number;
+  expediente_id: number | null; // null: expediente nuevo cuya consulta no salió bien (no se guardó)
   codigo: string;
   nombre: string;
   resultado: ResultadoConsulta;
@@ -142,6 +142,7 @@ export interface EstadoActualizacion {
   actual: string | null; // código del expediente en curso
   actual_nombre: string | null;
   captcha_img: string | null; // data URL de la imagen
+  captcha_sugerencia?: string | null; // texto que propone el OCR del servidor; lo revisa y envía el abogado
   intento: number;
   mensaje: string;
   resultados: ResultadoActualizacion[];

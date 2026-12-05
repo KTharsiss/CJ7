@@ -20,7 +20,7 @@ Se vende como suscripción a abogados individuales, no a estudios. A diferencia 
 
 ## Operating Context
 - La automatización contra el CEJ corre en el servidor de la plataforma; el cliente (la web) solo envía la petición. Ya no hay extensión de navegador en el producto final (decisión de Lian, 27/11/2026).
-- El CEJ exige CAPTCHA en cada consulta: el abogado lo escribe en la web, que muestra la imagen que envía el servidor.
+- El CEJ exige CAPTCHA en cada consulta: lo lee un OCR local en el servidor y se envía solo; si el OCR no lo lee, el abogado lo escribe en la web.
 - Se actualizan todos los expedientes cada mañana; también existe «Actualizar ahora» sobre un expediente o una selección.
 - El plan del abogado (`plan`, `plan_vence`) bloquea la actualización si venció.
 - Sesión por cookie; correo con resumen diario de novedades.

@@ -4,3 +4,6 @@ psycopg[binary]>=3.2
 beautifulsoup4>=4.12
 playwright>=1.45        # solo para pruebas/e2e_extension.py
 python-multipart>=0.0.9   # solo para el CEJ falso de pruebas
+ddddocr==1.6.1          # opcional: sugerencia del CAPTCHA (captcha_ocr.py)
+opencv-python-headless
+numpy

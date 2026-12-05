@@ -13,7 +13,8 @@ const resultadoTxt: Record<ResultadoConsulta, string> = {
   sin_resultados: "Sin resultados", error_parser: "No se pudo leer",
 };
 
-// El servidor consulta el CEJ; la web muestra la imagen del CAPTCHA y envía lo que escribe el abogado.
+// El servidor consulta el CEJ y su OCR envía el CAPTCHA solo; si no lo lee, la web muestra la imagen y envía lo
+// que escribe el abogado.
 // Se consulta el estado cada 1,5 s (el contrato prevé Server-Sent Events más adelante).
 export default function Actualizar() {
   const [est, setEst] = useState<EstadoActualizacion | null>(null);
@@ -33,15 +34,22 @@ export default function Actualizar() {
   // ¿Está la extensión en este navegador? Se mira la marca que deja bridge.js y, por si llegó tarde, se le
   // pregunta directamente (ping). Mientras se comprueba (null) no se muestra el aviso de instalarla.
   const [hayExtension, setHayExtension] = useState<boolean | null>(() => (versionExtension() ? true : null));
+  // El service worker de la extensión (MV3) se duerme y puede tardar en despertar: un ping lento no es
+  // «no instalada». Solo se avisa tras varios intentos seguidos sin respuesta, y una vez detectada
+  // la extensión el aviso no vuelve a salir.
   useEffect(() => {
     if (modoMock) return;
     let vivo = true;
+    let fallos = 0;
+    let detectada = !!versionExtension();
     const probar = () => {
-      if (versionExtension()) { setHayExtension(true); return; }
-      enviarAExtension("ping", undefined, 1500).then(() => vivo && setHayExtension(true)).catch(() => vivo && setHayExtension(false));
+      if (versionExtension()) { detectada = true; fallos = 0; setHayExtension(true); return; }
+      enviarAExtension("ping", undefined, 4000)
+        .then(() => { detectada = true; fallos = 0; if (vivo) setHayExtension(true); })
+        .catch(() => { fallos += 1; if (vivo && !detectada && fallos >= 3) setHayExtension(false); });
     };
     probar();
-    const t = setInterval(probar, 4000);
+    const t = setInterval(probar, 2000);
     return () => { vivo = false; clearInterval(t); };
   }, []);
 
@@ -69,7 +77,7 @@ export default function Actualizar() {
   return (
     <div className="act">
       <header className="cab"><div><h1>Actualizar expedientes</h1>
-        <p>Consultamos el CEJ por ti. Solo te pedimos el CAPTCHA de cada expediente.</p></div></header>
+        <p>Consultamos el CEJ por ti y resolvemos el CAPTCHA automáticamente. Solo te lo pediremos si no logramos leerlo.</p></div></header>
 
       {modoMock && <div className="aviso">Modo de prueba: la consulta al CEJ es simulada y los datos no cambian.</div>}
       {error && <div className="aviso aviso-error" role="alert">{error}</div>}
@@ -117,10 +125,12 @@ export default function Actualizar() {
           {est.resultados.length > 0 && (
             <ul className="resumen">
               {est.resultados.map((r) => (
-                <li key={r.expediente_id + r.codigo}>
+                <li key={r.codigo}>
                   <span className={`tag ${r.resultado === "ok" ? "tag-ok" : "tag-error"}`}>{resultadoTxt[r.resultado]}</span>
                   <span className="resumen-c">
-                    <Link to={`/expedientes/${r.expediente_id}`}>{r.nombre}</Link>
+                    {r.expediente_id != null
+                      ? <Link to={`/expedientes/${r.expediente_id}`}>{r.nombre}</Link>
+                      : <span>{r.nombre} <span className="muted">(no se agregó)</span></span>}
                     <span className="muted">{r.detalle}</span>
                   </span>
                   {r.novedades > 0 && <span className="tag tag-nuevo">{r.novedades} {r.novedades === 1 ? "novedad" : "novedades"}</span>}
@@ -144,8 +154,19 @@ function FormCaptcha({ est, onEnviado }: { est: EstadoActualizacion; onEnviado: 
   const [error, setError] = useState<string | null>(null);
   const campo = useRef<HTMLInputElement>(null);
 
+  const editado = useRef(false); // el abogado ya tocó el campo para esta imagen
+  const sugerencia = est.captcha_sugerencia ?? "";
+
   // Cada imagen nueva vacía el campo y le devuelve el foco, para encadenar CAPTCHAs sin usar el mouse.
-  useEffect(() => { setTexto(""); setEnviando(false); campo.current?.focus(); }, [est.captcha_img]);
+  useEffect(() => { setTexto(""); editado.current = false; setEnviando(false); campo.current?.focus(); }, [est.captcha_img]);
+
+  // El OCR del servidor propone el texto un instante después de la imagen: se pone en el campo, seleccionado
+  // para sobrescribirlo de un tecleo, salvo que el abogado ya haya empezado a escribir. Lo envía él.
+  useEffect(() => {
+    if (!sugerencia || editado.current) return;
+    setTexto(sugerencia);
+    requestAnimationFrame(() => campo.current?.select());
+  }, [sugerencia, est.captcha_img]);
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
@@ -158,15 +179,26 @@ function FormCaptcha({ est, onEnviado }: { est: EstadoActualizacion; onEnviado: 
 
   return (
     <>
-      {est.captcha_img && <img className="captcha-img" src={est.captcha_img} alt="Imagen del CAPTCHA del CEJ" />}
+      {est.captcha_img && (
+        <>
+          <img className="captcha-img" src={est.captcha_img} alt="Imagen del CAPTCHA del CEJ" />
+          <a className="captcha-descargar" href={est.captcha_img}
+             download={`captcha-${est.actual ?? "cej"}-intento${est.intento}.png`} tabIndex={-1}>
+            Descargar imagen
+          </a>
+        </>
+      )}
       <form onSubmit={enviar} style={{ marginTop: "0.9rem" }}>
         {(est.intento > 1 || est.mensaje) && <div className="error-txt" role="alert" style={{ marginBottom: "0.5rem" }}>{est.mensaje || "El CAPTCHA no coincidió. Prueba con esta nueva imagen."}</div>}
         {error && <div className="error-txt" role="alert" style={{ marginBottom: "0.5rem" }}>{error}</div>}
         <label htmlFor="cap" className="sr-only">Texto de la imagen</label>
         <div className="captcha-fila">
-          <input id="cap" ref={campo} className="input" value={texto} onChange={(e) => setTexto(e.target.value)} autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={8} autoFocus />
+          <input id="cap" ref={campo} className="input" value={texto} onChange={(e) => { editado.current = true; setTexto(e.target.value); }} autoComplete="off" autoCapitalize="characters" spellCheck={false} maxLength={8} autoFocus />
           <button className="btn btn-primary" disabled={!texto.trim() || enviando}>{enviando ? "Enviando…" : "Enviar"}</button>
         </div>
+        {sugerencia && texto === sugerencia && (
+          <p className="captcha-nota">Texto sugerido automáticamente. Compáralo con la imagen antes de enviar.</p>
+        )}
       </form>
     </>
   );

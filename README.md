@@ -60,7 +60,8 @@ El CEJ no deja consultar a un navegador automatizado, así que la consulta la ha
 3. Si cambias algo en `extension/`, pulsa el botón de recargar de la extensión en esa página.
 
 Con eso, «Agregar expediente» (código + apellido o razón social de una parte), «Actualizar expediente» y
-«Actualizar todos» consultan el CEJ real: se abre una pestaña del CEJ y la web te pide el CAPTCHA. Si el CEJ
+«Actualizar todos» consultan el CEJ real: se abre una pestaña del CEJ y el CAPTCHA se resuelve solo con OCR
+(si no lo lee, la web te lo pide). Si el CEJ
 muestra su verificación de seguridad, la pestaña pasa al frente: complétala ahí y la consulta sigue sola.
 Los expedientes de los datos de ejemplo son ficticios: en el CEJ real darán «Sin resultados».
 

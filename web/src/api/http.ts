@@ -47,7 +47,8 @@ export const httpApi = {
   editar: (id: number, c: Partial<Pick<Expediente, "alias" | "cliente" | "etiquetas" | "urgente" | "parte_consulta">>): Promise<void> =>
     http(`/expedientes/${id}`, json(c, "PATCH")),
   borrar: (id: number): Promise<void> => http(`/expedientes/${id}`, { method: "DELETE" }),
-  agregar: (codigo: string, parte: string, cliente: string): Promise<Expediente> =>
+    // No lo guarda todavía: arranca su consulta en el CEJ y solo queda guardado si sale bien.
+  agregar: (codigo: string, parte: string, cliente = ""): Promise<EstadoActualizacion> =>
     http("/expedientes", json({ codigo, parte, cliente })),
   novedades: (soloSinLeer = false): Promise<Novedad[]> => http(`/novedades${soloSinLeer ? "?solo_sin_leer=true" : ""}`),
   marcarLeidas: (ids: number[]): Promise<void> => http("/novedades/leidas", json({ ids })),

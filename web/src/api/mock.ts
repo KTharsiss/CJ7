@@ -217,7 +217,7 @@ export const mock = {
     if (i >= 0) expedientes.splice(i, 1);
     novedades = novedades.filter((n) => n.expediente_id !== id);
   },
-  async agregar(codigo: string, parte: string, cliente: string): Promise<Expediente> {
+  async agregar(codigo: string, parte: string, cliente = ""): Promise<EstadoActualizacion> {
     await pausa();
     if (expedientes.some((x) => x.codigo === codigo)) throw new Error("Ya sigues un expediente con ese código.");
     const e: Omit<Expediente, "cuadernos" | "parte_consulta"> = {
@@ -227,7 +227,7 @@ export const mock = {
     };
     expedientes.unshift(e);
     partes[e.id] = parte;
-    return copia({ ...e, cuadernos: 0, parte_consulta: parte });
+    return this.iniciarActualizacion([e.id]);
   },
 
   async novedades(soloSinLeer = false): Promise<Novedad[]> {

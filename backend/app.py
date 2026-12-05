@@ -243,7 +243,7 @@ class AltaExpediente(BaseModel):
     cliente: str = ""
 
 
-@app.post("/api/v1/expedientes", status_code=201)
+@app.post("/api/v1/expedientes", status_code=202)
 def agregar_expediente(datos: AltaExpediente, u: int = Depends(usuario_actual)):
     codigo = datos.codigo.strip().upper()
     if not CODIGO_CEJ.match(codigo):
@@ -255,15 +255,11 @@ def agregar_expediente(datos: AltaExpediente, u: int = Depends(usuario_actual)):
     if len(datos.parte.strip()) < 2:
         raise HTTPException(status_code=400, detail="Escribe el apellido o la razón social de una de las partes.")
     with db() as con:
-        try:
-            fila = con.execute(
-                """INSERT INTO expediente (usuario_id, codigo, cliente, parte_consulta)
-                   VALUES (%(u)s, %(c)s, NULLIF(%(cli)s, ''), %(p)s) RETURNING id""",
-                {"u": u, "c": codigo, "cli": datos.cliente.strip(), "p": datos.parte.strip()},
-            ).fetchone()
-        except psycopg.errors.UniqueViolation:
+        if con.execute("SELECT 1 FROM expediente WHERE usuario_id = %(u)s AND codigo = %(c)s",
+                       {"u": u, "c": codigo}).fetchone():
             raise HTTPException(status_code=409, detail="Ya sigues un expediente con ese código.")
-        return con.execute(SELECT_EXPEDIENTE + " AND e.id = %(id)s", {"u": u, "id": fila["id"]}).fetchone()
+    # No se inserta aquí: se consulta en el CEJ y solo se guarda si la consulta termina bien.
+    return actualizaciones.iniciar_alta(u, codigo, datos.parte.strip(), datos.cliente.strip())
 
 
 class EdicionExpediente(BaseModel):

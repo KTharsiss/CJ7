@@ -1,7 +1,7 @@
 # backend/ — API de Seguimiento CEJ (FastAPI + PostgreSQL)
 
 Lee y escribe en la base `cej` (modelo de 7 tablas: `web/Modelo bd/schema.sql`) y coordina la consulta al CEJ,
-que hace la extensión `extension/` en el navegador del abogado (él escribe el CAPTCHA en la web).
+que hace la extensión `extension/` en el navegador del abogado (el CAPTCHA lo lee `captcha_ocr.py` con OCR local).
 
 ## Primera vez
     cd backend
@@ -30,13 +30,16 @@ Variables (opcionales):
 ## Consulta al CEJ (extensión + backend)
 **Por qué una extensión:** el CEJ protege su página con Radware, que no deja pasar a un navegador automatizado
 (se probó el 29/11/2026: se queda en «Verifying your browser…»). La extensión trabaja en el Edge/Chrome normal
-del abogado, donde él entra al CEJ como siempre, y solo hace lo repetitivo. No resuelve CAPTCHAs ni evade nada.
+del abogado, donde él entra al CEJ como siempre, y solo hace lo repetitivo. El CAPTCHA lo resuelve el OCR; la verificación de seguridad (Radware) no se evade:
+la completa el abogado.
 
 1. «Agregar expediente», «Actualizar expediente» o «Actualizar todos» crean una actualización (`actualizaciones.py`,
    un hilo por abogado) que publica un *trabajo* por expediente: código, parte y un token de un solo uso.
 2. La página /actualizar de la web se lo pasa a la extensión, que abre una pestaña del CEJ y rellena el formulario.
-3. La extensión manda la imagen del CAPTCHA a `/api/v1/ext/evento`; la web la muestra; el abogado la escribe; la
-   extensión la recoge en `/api/v1/ext/captcha`. Si el CEJ pide el DNI del consultante, la web se lo pasa **directo a
+3. La extensión manda la imagen del CAPTCHA a `/api/v1/ext/evento`; `captcha_ocr.py` la lee con OCR local y el
+   texto se envía solo (si no coincide, la extensión trae otra imagen, hasta 3 intentos). Con `CEJ_CAPTCHA_AUTO=0`
+   el texto solo se sugiere en la web y lo envía el abogado; si el OCR no lee nada (o falta `ddddocr`), el abogado
+   lo escribe en la web. La extensión lo recoge en `/api/v1/ext/captcha`. Si el CEJ pide el DNI del consultante, la web se lo pasa **directo a
    la extensión** (no llega al servidor).
 4. La extensión trae el detalle de **cada cuaderno** de la lista (misma petición que su botón; si no se puede, abre
    cada uno y vuelve) y lo envía. `cej_parser.py` lo lee y `procesador.py` guarda cuadernos, actos y novedades.
@@ -88,7 +91,7 @@ Todas, salvo `/sesion` y `/salud`, exigen sesión (cookie `cej_sesion`) y respon
 | POST | `/api/v1/actualizaciones/actual/captcha` | Texto del CAPTCHA (`{texto}`) |
 | POST | `/api/v1/actualizaciones/actual/identidad` | Avisa que la web ya le pasó el documento a la extensión |
 | DELETE | `/api/v1/actualizaciones/actual` | Cancela |
-| GET | `/api/v1/ext/captcha?id=` | (extensión, con `X-CEJ-Token`) Texto del CAPTCHA que escribió el abogado |
+| GET | `/api/v1/ext/captcha?id=` | (extensión, con `X-CEJ-Token`) Texto del CAPTCHA (leído por el OCR o escrito por el abogado) |
 | POST | `/api/v1/ext/evento` | (extensión, con `X-CEJ-Token`) CAPTCHA, progreso, verificación, identidad, reporte o error |
 
 ## Pendiente

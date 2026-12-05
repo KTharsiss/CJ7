@@ -261,6 +261,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .progreso { height: 0.5rem; border-radius: 999px; background: var(--rail); overflow: hidden; margin: 0.6rem 0 0.4rem; }
 .progreso > i { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width 300ms var(--ease); }
 .captcha-img { display: block; width: 100%; max-width: 15rem; height: auto; border: 1px solid var(--line-strong); border-radius: var(--r); background: var(--rail); }
+.captcha-descargar { display: inline-block; margin-top: 0.35rem; font-size: 0.85rem; color: var(--muted, inherit); text-decoration: underline; }
+.captcha-nota { margin: 0.4rem 0 0; font-size: 0.85rem; color: var(--muted, inherit); }
 .captcha-fila { display: flex; gap: 0.5rem; align-items: stretch; flex-wrap: wrap; }
 .captcha-fila .input { flex: 1 1 9rem; font-size: 1.25rem; letter-spacing: 0.2em; text-transform: uppercase; font-family: ui-monospace, Consolas, monospace; }
 .panel .sub { font-size: 0.875rem; font-weight: 650; color: var(--ink-2); margin: 1.1rem 0 0.5rem; }
