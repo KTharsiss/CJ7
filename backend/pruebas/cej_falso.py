@@ -11,7 +11,8 @@ Extensión: necesita una copia con este origen en el manifiesto (la arma pruebas
 Casos: 01500-2023-0-1801-JR-CI-05 con parte TORRES (2 cuadernos) y
        02200-2024-0-1801-JR-LA-03 con parte QUISPE (1 cuaderno). Cualquier otro: sin resultados.
 Para las pruebas: GET /_captcha (texto actual), /_nuevo_acto, /_nuevo_cuaderno, /_cambiar_estado,
-/_pedir_identidad (la próxima consulta pide DNI), /_solo_navegacion (el detalle solo se entrega al
+/_pedir_identidad (la próxima consulta pide DNI), /_error_ajax?veces=N (las próximas N consultas
+responden con el alert «Error: [object Object]», como el CEJ real), /_solo_navegacion (el detalle solo se entrega al
 navegar, no por fetch: obliga a la extensión a usar su plan B).
 """
 
@@ -23,7 +24,7 @@ from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 
 app = FastAPI()
-ESTADO = {"captcha": "", "identidad": False, "estado": "EN TRAMITE", "solo_navegacion": False}
+ESTADO = {"captcha": "", "identidad": False, "estado": "EN TRAMITE", "solo_navegacion": False, "errores_ajax": 0}
 SUMILLAS = ["SE RESUELVE: TENGASE POR CUMPLIDO EL MANDATO.", "CORRASE TRASLADO A LA PARTE DEMANDADA.",
             "AGREGUESE A LOS AUTOS.", "SE SEÑALA FECHA PARA AUDIENCIA UNICA."]
 
@@ -84,7 +85,7 @@ def _formulario(mensaje: str = "") -> str:
   <img id="captcha_image" src="/cej/captcha.svg?r={random.random()}"><button type="button" id="btnReload"
     onclick="fetch('/_recargar').then(()=>{{document.getElementById('captcha_image').src='/cej/captcha.svg?r='+Math.random()}})">↻</button>
   <input id="codigoCaptcha" name="captcha">
-  <button type="button" id="consultarExpedientes" onclick="document.getElementById('f').submit()">Consultar</button>
+  <button type="button" id="consultarExpedientes" onclick="fetch('/_consultar_falla').then(r=>r.text()).then(t=>{{ if (t==='1') {{ fetch('/_recargar').then(()=>{{document.getElementById('captcha_image').src='/cej/captcha.svg?r='+Math.random()}}); alert('Error: [object Object]'); }} else document.getElementById('f').submit(); }})">Consultar</button>
 </form></div>
 <div class="mensaje">{escape(mensaje)}</div>
 <script>
@@ -205,6 +206,21 @@ def cambiar_estado():
 def solo_navegacion():
     ESTADO["solo_navegacion"] = True
     return {"ok": True}
+
+
+@app.get("/_error_ajax")
+def error_ajax(veces: int = 1):
+    """Las próximas `veces` consultas fallan como el CEJ real: alert «Error: [object Object]» y CAPTCHA nuevo."""
+    ESTADO["errores_ajax"] = veces
+    return {"ok": True}
+
+
+@app.get("/_consultar_falla", response_class=PlainTextResponse)
+def consultar_falla():
+    if ESTADO["errores_ajax"] > 0:
+        ESTADO["errores_ajax"] -= 1
+        return "1"
+    return "0"
 
 
 @app.get("/_pedir_identidad")

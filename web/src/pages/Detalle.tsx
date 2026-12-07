@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
 import type { Acto, Cuaderno, ExpedienteDetalle } from "../api/types";
 import { CargandoLista, ErrorCarga, EstadoSyncTag, Migas, Vacio } from "../components/ui";
-import { fecha, hace } from "../lib/format";
+import { fecha, fechaNum, hace } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 
 export default function Detalle() {
@@ -37,11 +37,29 @@ function Contenido({ e }: { e: ExpedienteDetalle }) {
         </div>
       </header>
 
+      <section className="reporte" aria-labelledby="h-rep">
+        <h2 id="h-rep" className="reporte-tit">Reporte de expediente</h2>
+        <dl className="rep">
+          <Campo et="Expediente N.°" v={e.codigo} ancho fuerte />
+          <Campo et="Órgano jurisdiccional" v={e.organo} />
+          <Campo et="Distrito judicial" v={e.distrito} />
+          <Campo et="Juez" v={e.juez} />
+          <Campo et="Especialista legal" v={e.especialista} />
+          <Campo et="Fecha de inicio" v={fechaNum(e.fecha_inicio)} />
+          <Campo et="Proceso" v={e.proceso} />
+          <Campo et="Observación" v={e.observacion} />
+          <Campo et="Especialidad" v={e.especialidad} />
+          <Campo et="Materia(s)" v={e.materia} />
+          <Campo et="Estado" v={e.estado} />
+          <Campo et="Etapa procesal" v={e.etapa} />
+          <Campo et="Fecha conclusión" v={fechaNum(e.fecha_conclusion)} />
+          <Campo et="Ubicación" v={e.ubicacion} />
+          <Campo et="Motivo conclusión" v={e.motivo_conclusion} />
+          <Campo et="Sumilla" v={e.sumilla} ancho />
+        </dl>
+      </section>
+
       <dl className="datos">
-        <div><dt>Órgano jurisdiccional</dt><dd>{e.organo}</dd></div>
-        <div><dt>Juez</dt><dd>{e.juez}</dd></div>
-        <div><dt>Estado</dt><dd>{e.estado}</dd></div>
-        <div><dt>Etapa procesal</dt><dd>{e.etapa}</dd></div>
         <div><dt>Demandante</dt><dd>{e.demandante}</dd></div>
         <div><dt>Demandado</dt><dd>{e.demandado}</dd></div>
         <div><dt>Cliente</dt><dd>{e.cliente || "—"}</dd></div>
@@ -74,6 +92,16 @@ function Contenido({ e }: { e: ExpedienteDetalle }) {
         ) : <button className="btn btn-danger btn-sm" onClick={() => setConfirmar(true)}>Dejar de seguir este expediente</button>}
       </section>
     </>
+  );
+}
+
+// Una fila etiqueta → valor, como en el reporte del CEJ.
+function Campo({ et, v, ancho, fuerte }: { et: string; v: string | null; ancho?: boolean; fuerte?: boolean }) {
+  return (
+    <div className={ancho ? "ancho" : undefined}>
+      <dt>{et}</dt>
+      <dd className={fuerte ? "fuerte" : undefined}>{v && v !== "—" ? v : <span className="muted">—</span>}</dd>
+    </div>
   );
 }
 
@@ -134,25 +162,31 @@ const LARGO_SUMILLA = 320;
 export function ActoItem({ a }: { a: Acto }) {
   const [abierta, setAbierta] = useState(false);
   const larga = a.sumilla.length > LARGO_SUMILLA;
-  const f = a.fecha_resolucion ? `Resolución del ${fecha(a.fecha_resolucion)}` : a.proveido ? `Ingreso, proveído ${fecha(a.proveido)}` : "";
   return (
     <li className={`acto ${a.nuevo ? "acto-nuevo" : ""}`}>
-      <div className="acto-cab">
-        <strong>{a.acto}</strong>
-        {a.resolucion && <span>Resolución {a.resolucion}</span>}
-        {a.nuevo && <span className="tag tag-nuevo">Nuevo</span>}
+      <span className="acto-num" title="Posición en el reporte del CEJ">{a.numero}</span>
+      {a.nuevo && <span className="tag tag-nuevo acto-tag">Nuevo</span>}
+      <dl className="rep">
+        <Campo et="Fecha de resolución" v={fechaNum(a.fecha_resolucion)} />
+        <Campo et="Acto" v={a.acto} fuerte />
+        <Campo et="Resolución" v={a.resolucion} />
+        <Campo et="Fojas" v={a.fojas} />
+        <Campo et="Tipo de notificación" v={a.tipo_notificacion} />
+        <Campo et="Proveído" v={fechaNum(a.proveido)} />
+      </dl>
+      <div className="acto-sumilla">
+        <h3>Sumilla</h3>
+        {a.sumilla ? (
+          <>
+            <p className="acto-sum">{larga && !abierta ? a.sumilla.slice(0, LARGO_SUMILLA).trimEnd() + "…" : a.sumilla}</p>
+            {larga && (
+              <button className="btn btn-ghost btn-sm" style={{ marginTop: "0.25rem", marginLeft: "-0.65rem" }} aria-expanded={abierta} onClick={() => setAbierta((v) => !v)}>
+                {abierta ? "Mostrar menos" : "Leer sumilla completa"}
+              </button>
+            )}
+          </>
+        ) : <p className="acto-sum vacia">Sin sumilla.</p>}
       </div>
-      <div className="acto-meta">{[f, a.tipo_notificacion, a.fojas && `${a.fojas} fojas`].filter(Boolean).join(" · ")}</div>
-      {a.sumilla ? (
-        <>
-          <p className="acto-sum">{larga && !abierta ? a.sumilla.slice(0, LARGO_SUMILLA).trimEnd() + "…" : a.sumilla}</p>
-          {larga && (
-            <button className="btn btn-ghost btn-sm" style={{ marginTop: "0.25rem", marginLeft: "-0.65rem" }} aria-expanded={abierta} onClick={() => setAbierta((v) => !v)}>
-              {abierta ? "Mostrar menos" : "Leer sumilla completa"}
-            </button>
-          )}
-        </>
-      ) : <p className="acto-sum vacia">Sin sumilla.</p>}
     </li>
   );
 }

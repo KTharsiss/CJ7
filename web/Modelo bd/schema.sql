@@ -40,7 +40,19 @@ CREATE TABLE expediente (
     etapa            TEXT,
     demandante       TEXT,            -- varias partes separadas con "; "
     demandado        TEXT,
-    alias            TEXT,
+    -- Resto del «Reporte de expediente» del CEJ
+    distrito          TEXT,
+    especialista      TEXT,            -- especialista legal
+    fecha_inicio      DATE,
+    proceso           TEXT,
+    observacion       TEXT,
+    especialidad      TEXT,
+    materia           TEXT,
+    fecha_conclusion  DATE,
+    ubicacion         TEXT,
+    motivo_conclusion TEXT,
+    sumilla           TEXT,            -- sumilla de la demanda
+    alias           TEXT,
     cliente          TEXT,
     parte_consulta   TEXT,            -- apellido o razón social de una parte: el CEJ lo exige para consultar
     etiquetas        TEXT[]  NOT NULL DEFAULT '{}',

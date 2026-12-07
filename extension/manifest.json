@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Seguimiento CEJ",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Consulta tus expedientes en el CEJ desde tu navegador: rellena el formulario y trae los cuadernos. El CAPTCHA y la verificación los haces tú.",
   "permissions": [
     "storage",
@@ -18,6 +18,16 @@
     "service_worker": "background.js"
   },
   "content_scripts": [
+    {
+      "matches": [
+        "https://cej.pj.gob.pe/cej/forms/*"
+      ],
+      "js": [
+        "alertas.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
     {
       "matches": [
         "https://cej.pj.gob.pe/cej/forms/*"

@@ -35,6 +35,15 @@
     return t.includes("radware") || t.includes("verifying your browser") || t.includes("anomaly detected");
   };
   const esReporte = (html) => /REPORTE DE EXPEDIENTE/i.test(html) && /pnlSeguimiento|SEGUIMIENTO DEL EXPEDIENTE/i.test(html);
+  // Avisos (alert) del CEJ que alertas.js atrapó en vez de dejar que congelen la pestaña.
+  const PAUSA_TRAS_ERROR_MS = 8000;
+  function tomarAlerta() {
+    const d = document.documentElement.dataset;
+    if (d.cejAlerta === undefined) return null;
+    const msg = d.cejAlerta.trim();
+    delete d.cejAlerta; delete d.cejAlertaEn;
+    return msg || "(sin mensaje)";
+  }
   const hayReporte = () => esReporte(texto()) || (esReporte(document.documentElement.innerHTML) && !!q(SEL.informe));
 
   function poner(el, valor) {
@@ -187,12 +196,14 @@
 
   async function paso() {
     const j = await bg({ t: "esJob" });
-    if (!j || !j.job) return "fin";
+    if (!j || !j.job) { sessionStorage.removeItem("seguimientoCej"); return "fin"; }
+    sessionStorage.setItem("seguimientoCej", "1");   // alertas.js atrapa los alert del CEJ solo en esta pestaña
     const id = j.job.id;
     const evento = (tipo, extra = {}) => api("/api/v1/ext/evento", "POST", { id, tipo, ...extra });
     const fase = (cambios) => bg({ t: "setFase", cambios });
     const terminar = async (resultado, detalle, html) => {
       await evento("error", { resultado, detalle, html });
+      sessionStorage.removeItem("seguimientoCej");
       await bg({ t: "fin" });
       return "fin";
     };
@@ -266,7 +277,24 @@
 
     const formulario = visible(q(SEL.campos.expediente)) || !!q(SEL.tab);
 
+    if (j.fase !== "consultado") {
+      const alerta = tomarAlerta();
+      if (alerta) await evento("progreso", { detalle: `Aviso del CEJ: «${alerta}». Seguimos…` });
+    }
+
     if (j.fase === "consultado") {
+      // El CEJ respondió con un aviso de error (p. ej. «Error: [object Object]»): su petición falló.
+      // Se cuenta como intento fallido y, tras una pausa, se reintenta con un CAPTCHA nuevo.
+      const alerta = tomarAlerta();
+      if (alerta) {
+        if (j.intentos + 1 >= MAX_INTENTOS) {
+          return terminar("bloqueado", `El CEJ respondió con un error en ${MAX_INTENTOS} intentos («${alerta}»). Prueba más tarde.`, dom());
+        }
+        await evento("progreso", { detalle: `El CEJ respondió «${alerta}». Reintentamos en unos segundos…` });
+        await dormir(PAUSA_TRAS_ERROR_MS);
+        await fase({ fase: "abierto", intentos: j.intentos + 1 });
+        return "seguir";
+      }
       if (itemsDetalle().length) { await fase({ fase: "leyendo" }); await leerCuadernos(j, evento); return "seguir"; }
       if (hayReporte()) {                            // un solo cuaderno: el CEJ fue directo al reporte
         await evento("reporte", { cuadernos: [{ codigo: null, html: dom() }] });
@@ -318,7 +346,8 @@
 
   (async () => {
     for (;;) {
-      try { if ((await paso()) === "fin") break; } catch (e) { console.warn("[Seguimiento CEJ]", e); }
+      try { if ((await paso()) === "fin") { sessionStorage.removeItem("seguimientoCej"); break; } }
+      catch (e) { console.warn("[Seguimiento CEJ]", e); }
       await dormir(1500);
     }
   })();

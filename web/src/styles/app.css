@@ -183,15 +183,30 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .seccion > h2 { margin-bottom: 0.2rem; }
 .seccion > .ayuda { margin-bottom: 1rem; }
 
-.linea { list-style: none; margin: 0; padding: 0; position: relative; }
-.linea::before { content: ""; position: absolute; left: 0.3125rem; top: 0.6rem; bottom: 0.6rem; width: 1px; background: var(--line-strong); }
-.acto { position: relative; padding: 0 0 1.25rem 1.75rem; }
-.acto::before { content: ""; position: absolute; left: 0; top: 0.35rem; width: 0.625rem; height: 0.625rem; border-radius: 50%; background: var(--bg); border: 2px solid var(--line-strong); }
-.acto-nuevo::before { background: var(--nuevo); border-color: var(--nuevo); }
-.acto-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.75rem; }
-.acto-cab strong { font-weight: 650; }
-.acto-meta { color: var(--ink-3); font-size: 0.8125rem; }
-.acto-sum { margin-top: 0.3rem; max-width: 46rem; color: var(--ink-2); text-wrap: pretty; }
+/* Reporte del expediente y actos: filas etiqueta → valor en dos columnas, como el reporte del CEJ */
+.reporte { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); margin-bottom: 1.25rem; overflow: hidden; }
+.reporte-tit { font-size: 0.8125rem; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink-2); padding: 0.7rem 1.1rem; border-bottom: 1px solid var(--line); }
+.reporte .rep { padding: 0.35rem 1.1rem 0.6rem; }
+.rep { display: grid; grid-template-columns: 1fr 1fr; column-gap: 2rem; margin: 0; }
+.rep > div { display: grid; grid-template-columns: 10.5rem 1fr; gap: 0.75rem; padding: 0.4rem 0; border-bottom: 1px solid var(--line); align-items: baseline; }
+.rep > .ancho { grid-column: 1 / -1; }
+.rep > div.ancho:last-child { border-bottom: 0; }
+.rep dt { font-size: 0.8125rem; font-weight: 600; color: var(--ink-3); }
+.rep dd { margin: 0; font-size: 0.875rem; text-wrap: pretty; overflow-wrap: anywhere; }
+.rep dd.fuerte { font-weight: 650; }
+@media (max-width: 760px) {
+  .rep { grid-template-columns: 1fr; }
+  .rep > div { grid-template-columns: 9rem 1fr; }
+}
+
+.linea { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
+.acto { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 0.6rem 2.75rem 0.85rem 1.1rem; }
+.acto-nuevo { border-color: var(--nuevo); box-shadow: inset 3px 0 0 var(--nuevo); }
+.acto-num { position: absolute; top: 0; right: 0; min-width: 1.75rem; padding: 0.15rem 0.45rem; text-align: center; font-size: 0.75rem; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--ink-2); background: var(--line); border-bottom-left-radius: var(--r-lg); }
+.acto-tag { position: absolute; top: 0.45rem; right: 2.6rem; }
+.acto-sumilla { padding-top: 0.5rem; }
+.acto-sumilla h3 { font-size: 0.8125rem; font-weight: 600; color: var(--ink-3); margin: 0; }
+.acto-sum { margin-top: 0.2rem; color: var(--ink-2); font-size: 0.875rem; text-wrap: pretty; }
 .acto-sum.vacia { color: var(--ink-3); font-style: italic; }
 
 .cuadernos { list-style: none; margin: 0; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-lg); overflow: hidden; }

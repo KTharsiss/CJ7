@@ -213,6 +213,14 @@ def detalle_expediente(eid: int, u: int = Depends(usuario_actual)):
         e = con.execute(SELECT_EXPEDIENTE + " AND e.id = %(id)s", {"u": u, "id": eid}).fetchone()
         if not e:
             no_encontrado("expediente")
+        # Resto del «Reporte de expediente» del CEJ ('' si aún no se consultó o el CEJ no lo trae).
+        e.update(con.execute(
+            """SELECT COALESCE(distrito, '') AS distrito, COALESCE(especialista, '') AS especialista,
+                      fecha_inicio, COALESCE(proceso, '') AS proceso, COALESCE(observacion, '') AS observacion,
+                      COALESCE(especialidad, '') AS especialidad, COALESCE(materia, '') AS materia,
+                      fecha_conclusion, COALESCE(ubicacion, '') AS ubicacion,
+                      COALESCE(motivo_conclusion, '') AS motivo_conclusion, COALESCE(sumilla, '') AS sumilla
+               FROM expediente WHERE id = %(id)s""", {"id": eid}).fetchone())
         e["cuadernos"] = con.execute(
             """
             SELECT c.id, c.expediente_id, c.codigo, COALESCE(c.nombre, 'Cuaderno ' || c.orden) AS nombre, c.orden,

@@ -57,6 +57,11 @@ API_PUBLICA = os.environ.get("CEJ_API_PUBLICA", "http://127.0.0.1:8000")   # ado
 CAPTCHA_AUTO = os.environ.get("CEJ_CAPTCHA_AUTO", "1") != "0"
 ESPERA_PERSONA_S = 10 * 60     # sin noticias en 10 min (CAPTCHA sin escribir, pestaña cerrada…): se abandona
 AVISO_EXTENSION_S = 45          # si la extensión no da señales en este tiempo, la web lo avisa
+# Fallos pasajeros (CAPTCHA que no coincide, error del CEJ, página que no cargó, pestaña sin respuesta): la
+# pestaña se cierra y el MISMO expediente se reintenta en una nueva, sin límite, hasta que salga o se cancele.
+# «sin_resultados» no se reintenta: el CEJ respondió que no existe ese código con esa parte.
+REINTENTAR = {"captcha_fallido", "bloqueado", "error_parser"}
+PAUSAS_REINTENTO_S = (15, 30, 60, 120)   # pausa antes de cada reintento (la última se repite)
 CARPETA_HTML = Path(__file__).resolve().parent / "salida" / "html"   # HTML crudo (datos de terceros: no se sube)
 
 router = APIRouter(prefix="/api/v1/actualizaciones")
@@ -147,7 +152,7 @@ class Actualizacion:
         finally:
             self._soltar_trabajo()
             cancelada = self._cancelar.is_set()
-            extra = {"mensaje": "Actualización cancelada."} if cancelada else {}
+            extra = {"mensaje": "Actualización cancelada."} if cancelada else {"mensaje": ""}
             self._set(fase="cancelada" if cancelada else "terminada", actual=None, actual_nombre=None,
                       captcha_img=None, trabajo=None, **extra)
 
@@ -164,6 +169,29 @@ class Actualizacion:
         if not parte:
             self._fin(exp, "error_parser", "Falta la parte (apellido o razón social) para consultar el CEJ.", None, 0)
             return
+        for n in range(1, 10**6):
+            fallo = self._intento(exp, parte)
+            if fallo is None:
+                return
+            resultado, detalle, uri = fallo
+            if resultado not in REINTENTAR:
+                self._registrar_fallo(exp, resultado, uri)
+                self._fin(exp, resultado, detalle, uri, 0)
+                return
+            # Pasajero: la extensión ya cerró su pestaña. Se espera y se abre otra para el mismo expediente.
+            self._soltar_trabajo()
+            s = PAUSAS_REINTENTO_S[min(n, len(PAUSAS_REINTENTO_S)) - 1]
+            self._set(fase="pausa", trabajo=None, captcha_img=None,
+                      mensaje=f"Falló el intento {n} ({detalle.rstrip('.')}). Cerramos la pestaña y volvemos a intentar en {s} s…")
+            fin = time.time() + s
+            while time.time() < fin:
+                if self._cancelar.is_set():
+                    raise Cancelada()
+                time.sleep(0.25)
+
+    def _intento(self, exp: dict, parte: str) -> Optional[tuple[str, str, Optional[str]]]:
+        """Una consulta en una pestaña nueva. None si terminó (bien, o con un resultado ya registrado);
+        si no, (resultado, detalle, html_uri) del fallo, para que _uno decida si reintenta."""
         token = secrets.token_urlsafe(24)
         self.trabajo = {"id": secrets.token_hex(8), "token": token, "api": API_PUBLICA, "cej_url": CEJ_URL,
                         "expediente_id": exp["id"] or 0, "codigo_completo": exp["codigo"],
@@ -190,8 +218,7 @@ class Actualizacion:
                     self._set(mensaje="La extensión no responde. Revisa que esté instalada y activa, y que esta "
                                       "pestaña siga abierta.")
                 if quieto > ESPERA_PERSONA_S:
-                    self._fin(exp, "error_parser", "Sin respuesta durante 10 minutos: se dejó de esperar.", None, 0)
-                    return
+                    return "error_parser", "sin respuesta de la pestaña del CEJ en 10 minutos", None
                 continue
             ultimo = time.time()
             tipo = ev.get("tipo")
@@ -212,13 +239,11 @@ class Actualizacion:
                           mensaje=ev.get("detalle") or "El CEJ pide validar la identidad de quien consulta.")
             elif tipo == "reporte":
                 self._procesar(exp, ev)
-                return
+                return None
             elif tipo == "error":
                 uri = self._guardar_html(exp, [("error.html", ev["html"])] if ev.get("html") else [])
                 resultado = ev.get("resultado") if ev.get("resultado") in procesador.ESTADO_POR_RESULTADO else "error_parser"
-                self._registrar_fallo(exp, resultado, uri)
-                self._fin(exp, resultado, ev.get("detalle") or "La consulta no terminó.", uri, 0)
-                return
+                return resultado, ev.get("detalle") or "La consulta no terminó.", uri
 
     def _sugerir_captcha(self, img: Optional[str]):
         """Lee la imagen con OCR. Con CAPTCHA_AUTO lo envía como si lo hubiera escrito el abogado (si falla, la

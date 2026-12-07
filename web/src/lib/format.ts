@@ -5,6 +5,9 @@ const hora = new Intl.DateTimeFormat("es-PE", { hour: "2-digit", minute: "2-digi
 
 export const fecha = (iso: string | null) => (iso ? fechaCorta.format(new Date(iso.length === 10 ? iso + "T12:00:00" : iso)).replace(".", "") : "—");
 
+// Como la escribe el CEJ: 04/05/2016.
+export const fechaNum = (iso: string | null) => (iso ? iso.slice(0, 10).split("-").reverse().join("/") : "");
+
 export function hace(iso: string | null): string {
   if (!iso) return "Nunca consultado";
   const min = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);

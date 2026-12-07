@@ -36,7 +36,9 @@ def copia_extension(destino: Path) -> Path:
     shutil.copytree(RAIZ / "extension", ext)
     m = json.loads((ext / "manifest.json").read_text(encoding="utf-8"))
     m["host_permissions"].append(FALSO + "/*")
-    m["content_scripts"][0]["matches"].append(FALSO + "/cej/forms/*")
+    for cs in m["content_scripts"]:   # alertas.js y cej.js
+        if any("cej.pj.gob.pe" in x for x in cs["matches"]):
+            cs["matches"].append(FALSO + "/cej/forms/*")
     (ext / "manifest.json").write_text(json.dumps(m, indent=1), encoding="utf-8")
     return ext
 

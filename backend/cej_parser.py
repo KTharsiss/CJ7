@@ -67,6 +67,11 @@ def _valor(d: dict[str, str], *prefijos: str) -> str:
     return ""
 
 
+def _sin_guiones(v: str) -> str:
+    """El CEJ escribe «-------» cuando un dato no existe."""
+    return "" if re.fullmatch(r"[-\s]*", v) else v
+
+
 def huellas(actos: list[dict]) -> list[str]:
     """Huella de contenido de cada acto. Si dos actos tienen el mismo contenido, se distinguen por
     su orden desde el más antiguo, que no cambia cuando llegan actos nuevos (llegan arriba)."""
@@ -138,6 +143,13 @@ def parsear_reporte(html: str) -> dict:
         "etapa": _valor(g, "Etapa Procesal").capitalize(),
         "materia": _valor(g, "Materia"),
         "proceso": _valor(g, "Proceso"),
+        "especialidad": _valor(g, "Especialidad"),
+        "fecha_inicio": fecha_iso(_valor(g, "Fecha de Inicio")),
+        "observacion": _valor(g, "Observaci"),
+        "fecha_conclusion": fecha_iso(_valor(g, "Fecha Conclusi", "Fecha de Conclusi")),
+        "ubicacion": _valor(g, "Ubicaci"),
+        "motivo_conclusion": _sin_guiones(_valor(g, "Motivo Conclusi", "Motivo de Conclusi")),
+        "sumilla": _valor(g, "Sumilla"),
         "demandante": "; ".join(demandantes),
         "demandado": "; ".join(demandados),
         "actos": actos,

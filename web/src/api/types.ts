@@ -99,6 +99,18 @@ export interface Consulta {
 }
 
 export interface ExpedienteDetalle extends Omit<Expediente, "cuadernos"> {
+  // Resto del «Reporte de expediente» del CEJ ("" o null si aún no se consultó)
+  distrito: string;
+  especialista: string; // especialista legal
+  fecha_inicio: string | null; // AAAA-MM-DD
+  proceso: string;
+  observacion: string;
+  especialidad: string;
+  materia: string;
+  fecha_conclusion: string | null; // AAAA-MM-DD
+  ubicacion: string;
+  motivo_conclusion: string;
+  sumilla: string;
   cuadernos: Cuaderno[];
   consultas: Consulta[];
 }

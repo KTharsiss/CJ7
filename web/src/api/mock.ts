@@ -188,6 +188,9 @@ export const mock = {
     const n = cuadernos.reduce((t, c) => t + c.actos, 0);
     return copia({
       ...e, cuadernos,
+      distrito: "Lima", especialista: "Gómez Ríos, Patricia", fecha_inicio: "2016-05-04", proceso: "Ejecución de garantía",
+      observacion: "29 fs. original, 04 juegos de copias", especialidad: "Comercial", materia: "Ejecución de garantías",
+      fecha_conclusion: null, ubicacion: "Pool asist. judicial", motivo_conclusion: "", sumilla: "Demanda de ejecución de garantías reales",
       consultas: e.ultima_consulta ? [
         { id: 1, inicio: e.ultima_consulta, resultado: "ok", cuadernos_leidos: cuadernos.length, actos_encontrados: n },
         { id: 2, inicio: hace(60 * 24 + 95), resultado: "captcha_fallido", cuadernos_leidos: 0, actos_encontrados: 0 },

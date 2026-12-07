@@ -38,6 +38,11 @@ def _novedad(con, exp_id: int, tipo: str, detalle: str, acto_id=None, cuaderno_i
     )
 
 
+# Resto del «Reporte de expediente»: se guardan tal cual, sin generar novedades.
+CAMPOS_REPORTE = ("distrito", "especialista", "fecha_inicio", "proceso", "observacion", "especialidad", "materia",
+                  "fecha_conclusion", "ubicacion", "motivo_conclusion", "sumilla")
+
+
 def registrar_ok(con, exp: dict, usuario_id: int, cuadernos: list[dict], html_uri: str | None) -> dict:
     """`cuadernos`: lo que devuelve cej_parser.parsear_reporte para cada cuaderno, con `codigo`.
     Devuelve un resumen: {linea_base, novedades, actos, cuadernos}."""
@@ -59,7 +64,8 @@ def registrar_ok(con, exp: dict, usuario_id: int, cuadernos: list[dict], html_ur
 
     # Datos generales: los del cuaderno principal (mismo código que el expediente), si no el primero.
     principal = next((c for c in cuadernos if c["codigo"] == exp["codigo"]), cuadernos[0])
-    nuevos_datos = {k: principal[k] or None for k in ("organo", "juez", "estado", "etapa", "demandante", "demandado")}
+    nuevos_datos = {k: principal.get(k) or None for k in ("organo", "juez", "estado", "etapa", "demandante", "demandado")
+                    + CAMPOS_REPORTE}
     if not linea_base:
         for campo, tipo, txt in (("estado", "cambio_estado", "Estado"), ("etapa", "cambio_etapa", "Etapa"),
                                  ("juez", "cambio_juez", "Juez")):
@@ -124,6 +130,7 @@ def registrar_ok(con, exp: dict, usuario_id: int, cuadernos: list[dict], html_ur
         """UPDATE expediente SET organo = COALESCE(%(organo)s, organo), juez = COALESCE(%(juez)s, juez),
                   estado = COALESCE(%(estado)s, estado), etapa = COALESCE(%(etapa)s, etapa),
                   demandante = COALESCE(%(demandante)s, demandante), demandado = COALESCE(%(demandado)s, demandado),
+                  """ + "".join(f"{c} = COALESCE(%({c})s, {c}), " for c in CAMPOS_REPORTE) + """
                   ultima_consulta = now(), estado_sync = %(sync)s
            WHERE id = %(e)s""",
         {**nuevos_datos, "sync": "requiere_revision" if revisar else "ok", "e": eid},
