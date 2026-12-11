@@ -97,7 +97,7 @@ export default function Actualizar() {
           <div className="progreso" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-describedby="prog-txt"><i style={{ width: `${pct}%` }} /></div>
           {est.actual && (
             <p style={{ margin: "1rem 0 0.75rem" }}>
-              <strong>{est.actual_nombre}</strong>{est.actual_nombre !== est.actual && <> · <span className="mono">{est.actual}</span></>}
+              <strong>{est.actual_nombre}</strong>{est.actual_nombre !== est.actual && <> · <span className="codigo">{est.actual}</span></>}
             </p>
           )}
 

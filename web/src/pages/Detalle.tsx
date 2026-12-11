@@ -25,15 +25,16 @@ function Contenido({ e }: { e: ExpedienteDetalle }) {
   return (
     <>
       <Migas items={[{ a: "/expedientes", t: "Mis expedientes" }, { t: e.alias || e.codigo }]} />
-      <header className="cab">
+      <header className="caratula">
         <div>
           <h1>{e.alias || e.codigo}</h1>
-          <p className="mono">{e.codigo}</p>
+          <p className="caratula-codigo">{e.codigo}</p>
+          <p className="caratula-partes">{e.demandante} <span>contra</span> {e.demandado}</p>
         </div>
         <div className="cab-acc">
           {e.urgente && <span className="tag tag-error"><Flag aria-hidden="true" />Urgente</span>}
           <EstadoSyncTag estado={e.estado_sync} />
-          <span className="tag">Consultado: {hace(e.ultima_consulta)}</span>
+          <span className="cab-consulta">{e.ultima_consulta ? `Consultado ${hace(e.ultima_consulta).toLowerCase()}` : "Nunca consultado"}</span>
         </div>
       </header>
 
@@ -139,15 +140,15 @@ function CuadernoItem({ c, expedienteId }: { c: Cuaderno; expedienteId: number }
         <span className="cuaderno-num" aria-hidden="true">{c.orden}</span>
         <span className="cuaderno-c">
           <strong>{c.nombre}</strong>
-          <span className="mono">{c.codigo}</span>
+          <span className="codigo">{c.codigo}</span>
           <span className="cuaderno-meta">
             {c.actos} {c.actos === 1 ? "acto" : "actos"}
             {c.ultimo_movimiento && <> · último movimiento {fecha(c.ultimo_movimiento)}</>}
           </span>
           {(c.nuevo || c.actos_nuevos > 0) && (
             <span className="fila-tags">
-              {c.nuevo && <span className="tag tag-nuevo">Cuaderno nuevo</span>}
-              {c.actos_nuevos > 0 && <span className="tag tag-nuevo"><span className="punto" aria-hidden="true" />{c.actos_nuevos} {c.actos_nuevos === 1 ? "acto nuevo" : "actos nuevos"}</span>}
+              {c.nuevo && <mark className="resaltado resaltado-sm">Cuaderno nuevo</mark>}
+              {c.actos_nuevos > 0 && <mark className="resaltado resaltado-sm">{c.actos_nuevos} {c.actos_nuevos === 1 ? "acto nuevo" : "actos nuevos"}</mark>}
             </span>
           )}
         </span>
@@ -164,29 +165,46 @@ export function ActoItem({ a }: { a: Acto }) {
   const larga = a.sumilla.length > LARGO_SUMILLA;
   return (
     <li className={`acto ${a.nuevo ? "acto-nuevo" : ""}`}>
-      <span className="acto-num" title="Posición en el reporte del CEJ">{a.numero}</span>
-      {a.nuevo && <span className="tag tag-nuevo acto-tag">Nuevo</span>}
-      <dl className="rep">
-        <Campo et="Fecha de resolución" v={fechaNum(a.fecha_resolucion)} />
-        <Campo et="Acto" v={a.acto} fuerte />
-        <Campo et="Resolución" v={a.resolucion} />
-        <Campo et="Fojas" v={a.fojas} />
-        <Campo et="Tipo de notificación" v={a.tipo_notificacion} />
-        <Campo et="Proveído" v={fechaNum(a.proveido)} />
-      </dl>
-      <div className="acto-sumilla">
-        <h3>Sumilla</h3>
-        {a.sumilla ? (
-          <>
-            <p className="acto-sum">{larga && !abierta ? a.sumilla.slice(0, LARGO_SUMILLA).trimEnd() + "…" : a.sumilla}</p>
-            {larga && (
-              <button className="btn btn-ghost btn-sm" style={{ marginTop: "0.25rem", marginLeft: "-0.65rem" }} aria-expanded={abierta} onClick={() => setAbierta((v) => !v)}>
-                {abierta ? "Mostrar menos" : "Leer sumilla completa"}
-              </button>
-            )}
-          </>
-        ) : <p className="acto-sum vacia">Sin sumilla.</p>}
-      </div>
+      <span className="acto-sello" title="Posición en el reporte del CEJ">
+        <span className="sr-only">N.° </span>{a.numero}
+      </span>
+      <article className="acto-ficha" aria-label={`Acto ${a.numero}: ${a.acto || "sin nombre"}`}>
+        <div className="acto-cab">
+          {a.nuevo && <span className="acto-estampa">Nuevo</span>}
+        </div>
+        <dl className="acto-campos">
+          <Celda et="Fecha de resolución" v={fechaNum(a.fecha_resolucion)} />
+          <Celda et="Acto" v={a.acto} fuerte />
+          <Celda et="Resolución" v={a.resolucion} />
+          <Celda et="Fojas" v={a.fojas} />
+          <Celda et="Tipo de notificación" v={a.tipo_notificacion} />
+          <Celda et="Proveído" v={fechaNum(a.proveido)} />
+        </dl>
+        <div className="acto-sumilla">
+          <h3>Sumilla</h3>
+          {a.sumilla ? (
+            <>
+              <p className="juzgado">{larga && !abierta ? a.sumilla.slice(0, LARGO_SUMILLA).trimEnd() + "…" : a.sumilla}</p>
+              {larga && (
+                <button className="btn btn-ghost btn-sm acto-mas" aria-expanded={abierta} onClick={() => setAbierta((v) => !v)}>
+                  {abierta ? "Mostrar menos" : "Leer sumilla completa"}
+                </button>
+              )}
+            </>
+          ) : <p className="vacia">Sin sumilla.</p>}
+        </div>
+      </article>
     </li>
+  );
+}
+
+// Una casilla de la ficha del acto: etiqueta del CEJ arriba, valor abajo; vacía se muestra «—».
+function Celda({ et, v, fuerte }: { et: string; v: string | null; fuerte?: boolean }) {
+  const vacio = !v || v === "—";
+  return (
+    <div className={fuerte ? "celda celda-fuerte" : "celda"}>
+      <dt>{et}</dt>
+      <dd className={vacio ? "vacia" : undefined}>{vacio ? "—" : v}</dd>
+    </div>
   );
 }

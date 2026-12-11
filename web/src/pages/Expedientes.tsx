@@ -119,21 +119,21 @@ export default function Expedientes() {
               <tr key={e.id} onClick={(ev) => abrirFila(ev, e.id)} className={e.novedades_sin_leer > 0 ? "con-novedad" : undefined}>
                 <td className="celda-exp">
                   <Link to={`/expedientes/${e.id}`}>{e.alias || e.codigo}</Link>
-                  <span className="mono">{e.codigo}</span>
+                  <span className="codigo">{e.codigo}</span>
                   <span className="partes">{e.demandante} c/ {e.demandado}</span>
                   <div className="fila-tags">
-                    {e.novedades_sin_leer > 0 && <span className="tag tag-nuevo"><span className="punto" aria-hidden="true" />{e.novedades_sin_leer} {e.novedades_sin_leer === 1 ? "novedad" : "novedades"}</span>}
+                    {e.novedades_sin_leer > 0 && <mark className="resaltado resaltado-sm">{e.novedades_sin_leer} {e.novedades_sin_leer === 1 ? "novedad" : "novedades"}</mark>}
                     {e.urgente && <span className="tag tag-error"><Flag aria-hidden="true" />Urgente</span>}
                     {e.cuadernos > 1 && <span className="tag">{e.cuadernos} cuadernos</span>}
-                    {e.etiquetas.map((t) => <span key={t} className="tag">{t}</span>)}
+                    {e.etiquetas.map((t) => <span key={t} className="tag tag-etiqueta">{t}</span>)}
                   </div>
                 </td>
-                <td>{e.organo}<span className="muted" style={{ display: "block", fontSize: "0.8125rem" }}>{e.etapa}{e.juez !== "—" ? ` · ${e.juez}` : ""}</span></td>
-                <td className="muted">{hace(e.ultima_consulta)}</td>
+                <td className="celda-organo">{e.organo}<span>{e.etapa}</span>{e.juez !== "—" && <span>{e.juez}</span>}</td>
+                <td className="celda-cuando">{hace(e.ultima_consulta)}</td>
                 <td><EstadoSyncTag estado={e.estado_sync} /></td>
                 <td className="acc">
-                  <button className="btn btn-sm" onClick={() => actualizarUno(e)} aria-label={`Actualizar expediente ${e.alias || e.codigo}`}>
-                    <RefreshCw aria-hidden="true" />Actualizar expediente
+                  <button className="btn btn-sm btn-icono" onClick={() => actualizarUno(e)} aria-label={`Actualizar expediente ${e.alias || e.codigo}`} title="Actualizar este expediente">
+                    <RefreshCw aria-hidden="true" />
                   </button>
                 </td>
               </tr>

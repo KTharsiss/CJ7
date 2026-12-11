@@ -28,10 +28,11 @@ export default function CuadernoActos() {
   return (
     <>
       <Migas items={migas} />
-      <header className="cab">
+      <header className="caratula">
         <div>
           <h1>Cuaderno {c.nombre}</h1>
-          <p className="mono">{c.codigo}</p>
+          <p className="caratula-codigo">{c.codigo}</p>
+          <p className="caratula-partes">{e.alias || e.codigo} · {c.actos} {c.actos === 1 ? "acto" : "actos"}</p>
         </div>
       </header>
 

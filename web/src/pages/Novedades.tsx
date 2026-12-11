@@ -1,5 +1,5 @@
 import { CheckCheck } from "lucide-react";
-import { useMemo } from "react";
+import { useMemo, type CSSProperties } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api/client";
 import type { Expediente, Novedad } from "../api/types";
@@ -29,6 +29,7 @@ export default function Novedades() {
   }
 
   const cargando = nov.cargando || exps.cargando;
+  let orden = 0; // escalona el trazo del resaltador al cargar
   const error = nov.error ?? exps.error;
 
   return (
@@ -36,10 +37,11 @@ export default function Novedades() {
       <header className="cab">
         <div>
           <h1>Novedades</h1>
-          <p>
-            {cargando ? "Revisando tu cartera…" : sinLeer.length
-              ? `${sinLeer.length} ${sinLeer.length === 1 ? "cambio sin leer" : "cambios sin leer"} en ${new Set(sinLeer.map((n) => n.expediente_id)).size} expedientes.`
-              : "No hay cambios sin leer."}
+          <p className="titular">
+            {cargando ? "Revisando tu cartera…" : sinLeer.length ? (() => {
+              const exps = new Set(sinLeer.map((x) => x.expediente_id)).size;
+              return <>Tienes <mark className="resaltado">{sinLeer.length} {sinLeer.length === 1 ? "cambio sin leer" : "cambios sin leer"}</mark> en {exps} {exps === 1 ? "expediente" : "expedientes"}.</>;
+            })() : "Tu cartera está al día: no hay cambios sin leer."}
           </p>
         </div>
         {sinLeer.length > 0 && (
@@ -58,26 +60,40 @@ export default function Novedades() {
           accion={<Link className="btn btn-primary" to="/expedientes">Ver mis expedientes</Link>} />
       )}
 
-      {!cargando && !error && grupos.map(({ exp, lista }) => (
-        <section className="grupo" key={exp.id} aria-label={exp.alias || exp.codigo}>
-          <div className="grupo-cab">
-            <Link to={`/expedientes/${exp.id}`}>{exp.alias || exp.codigo}</Link>
-            <span className="muted mono">{exp.codigo}</span>
-          </div>
-          {lista.map((n) => (
-            <div key={n.id} className={`nov ${n.leida ? "nov-leida" : ""}`}>
-              <div className="nov-p"><span className="punto" aria-hidden="true" /></div>
-              <div className="nov-c">
-                <strong>{etiquetaNovedad[n.tipo]}</strong> <span className="muted">· {hace(n.creada_en)}</span>
-                {!n.leida && <span className="sr-only"> (sin leer)</span>}
-                <p>{n.detalle}</p>
-                {n.cuaderno_id && <Link className="nov-ir" to={`/expedientes/${exp.id}/cuadernos/${n.cuaderno_id}`}>Ver actos del cuaderno</Link>}
+      {!cargando && !error && grupos.length > 0 && (
+        <div className="libro">
+          {grupos.map(({ exp, lista }) => (
+            <section className="libro-fila" key={exp.id} aria-labelledby={`nov-exp-${exp.id}`}>
+              <div className="libro-exp">
+                <Link id={`nov-exp-${exp.id}`} to={`/expedientes/${exp.id}`}>{exp.alias || exp.codigo}</Link>
+                <span className="codigo">{exp.codigo}</span>
+                <span className="libro-organo">{exp.organo}</span>
               </div>
-              {!n.leida && <button className="btn btn-sm btn-ghost" onClick={() => marcar([n.id])}>Marcar leída</button>}
-            </div>
+              <ul className="cambios">
+                {lista.map((n) => {
+                  orden += n.leida ? 0 : 1;
+                  return (
+                    <li key={n.id} className={n.leida ? "cambio cambio-leido" : "cambio"}>
+                      <div className="cambio-cab">
+                        <strong>
+                          {n.leida
+                            ? etiquetaNovedad[n.tipo]
+                            : <mark className="resaltado" style={{ "--i": orden } as CSSProperties}>{etiquetaNovedad[n.tipo]}</mark>}
+                        </strong>
+                        {!n.leida && <span className="sr-only"> (sin leer)</span>}
+                        <span className="cambio-cuando">{hace(n.creada_en)}</span>
+                      </div>
+                      <p className="juzgado">{n.detalle}</p>
+                      {n.cuaderno_id && <Link className="cambio-ir" to={`/expedientes/${exp.id}/cuadernos/${n.cuaderno_id}`}>Ver actos del cuaderno</Link>}
+                      {!n.leida && <button className="btn btn-sm btn-ghost cambio-leer" onClick={() => marcar([n.id])}>Marcar leída</button>}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
           ))}
-        </section>
-      ))}
+        </div>
+      )}
     </>
   );
 }
