@@ -10,11 +10,12 @@ tabla `usuario`. Cada consulta filtra por el abogado de la sesión: nadie ve lo 
 import os
 import re
 from datetime import date, datetime
+from pathlib import Path
 from typing import Optional
 
 import psycopg
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel
 
 import actualizaciones
@@ -176,7 +177,11 @@ SELECT * FROM (
          COALESCE(e.parte_consulta, '') AS parte_consulta,
          e.etiquetas, e.urgente, e.ultima_consulta, e.estado_sync,
          (SELECT count(*) FROM novedad n WHERE n.expediente_id = e.id AND NOT n.leida)::int AS novedades_sin_leer,
-         (SELECT count(*) FROM cuaderno c WHERE c.expediente_id = e.id)::int AS cuadernos
+         (SELECT count(*) FROM cuaderno c WHERE c.expediente_id = e.id)::int AS cuadernos,
+         -- Último escrito presentado, en cualquier cuaderno. Sin fecha de ingreso (actos guardados antes de
+         -- leerla), se usa la del proveído, que es posterior pero cercana.
+         (SELECT max(COALESCE(a.fecha_ingreso, a.proveido)) FROM acto a JOIN cuaderno c ON c.id = a.cuaderno_id
+          WHERE c.expediente_id = e.id AND a.acto ILIKE 'ESCRITO%%') AS ultimo_escrito
   FROM expediente e
   WHERE e.usuario_id = %(u)s
 ) e
@@ -189,7 +194,7 @@ ORDEN_EXPEDIENTES = " ORDER BY (e.novedades_sin_leer > 0) DESC, e.urgente DESC, 
 
 @app.get("/api/v1/expedientes")
 def listar_expedientes(q: str = "", estado: str = "", etiqueta: str = "", solo_novedades: bool = False,
-                       u: int = Depends(usuario_actual)):
+                       sin_escritos: int = 0, unidad: str = "meses", u: int = Depends(usuario_actual)):
     sql = SELECT_EXPEDIENTE
     p: dict = {"u": u}
     if q.strip():
@@ -203,8 +208,18 @@ def listar_expedientes(q: str = "", estado: str = "", etiqueta: str = "", solo_n
         p["etiqueta"] = etiqueta
     if solo_novedades:
         sql += " AND e.novedades_sin_leer > 0"
+    orden = ORDEN_EXPEDIENTES
+    if sin_escritos > 0:
+        # Sin escritos en los últimos N días o meses (o ninguno). Los nunca consultados no cuentan: no se sabe.
+        if unidad not in ("dias", "meses"):
+            raise HTTPException(status_code=400, detail="La unidad del plazo debe ser «dias» o «meses».")
+        intervalo = "make_interval(days => %(n)s)" if unidad == "dias" else "make_interval(months => %(n)s)"
+        sql += (" AND e.ultima_consulta IS NOT NULL"
+                f" AND (e.ultimo_escrito IS NULL OR e.ultimo_escrito < current_date - {intervalo})")
+        p["n"] = min(sin_escritos, 36500 if unidad == "dias" else 1200)
+        orden = " ORDER BY e.ultimo_escrito NULLS FIRST, e.id"   # los más abandonados primero
     with db() as con:
-        return con.execute(sql + ORDEN_EXPEDIENTES, p).fetchall()
+        return con.execute(sql + orden, p).fetchall()
 
 
 @app.get("/api/v1/expedientes/{eid}")
@@ -318,13 +333,36 @@ def actos_de_cuaderno(cid: int, u: int = Depends(usuario_actual)):
                    COALESCE(a.resolucion, '') AS resolucion, COALESCE(a.acto, '') AS acto,
                    COALESCE(a.tipo_notificacion, '') AS tipo_notificacion, COALESCE(a.fojas, '') AS fojas,
                    COALESCE(a.proveido::text, '') AS proveido, COALESCE(a.sumilla, '') AS sumilla,
-                   EXISTS (SELECT 1 FROM novedad n WHERE n.acto_id = a.id AND n.tipo = 'acto_nuevo' AND NOT n.leida) AS nuevo
+                   EXISTS (SELECT 1 FROM novedad n WHERE n.acto_id = a.id AND n.tipo = 'acto_nuevo' AND NOT n.leida) AS nuevo,
+                   a.documento IS NOT NULL AS tiene_documento, a.documento_nombre
             FROM acto a
             WHERE a.cuaderno_id = %(c)s
             ORDER BY a.numero
             """,
             {"c": cid},
         ).fetchall()
+
+
+CARPETA_BACKEND = Path(__file__).resolve().parent
+
+
+@app.get("/api/v1/actos/{aid}/documento")
+def documento_de_acto(aid: int, u: int = Depends(usuario_actual)):
+    """El documento que el CEJ ofrecía para este acto, tal como se descargó en la última consulta."""
+    with db() as con:
+        a = con.execute(
+            """SELECT a.documento, a.documento_nombre, a.documento_tipo
+               FROM acto a JOIN cuaderno c ON c.id = a.cuaderno_id JOIN expediente e ON e.id = c.expediente_id
+               WHERE a.id = %(a)s AND e.usuario_id = %(u)s""",
+            {"a": aid, "u": u},
+        ).fetchone()
+    if not a:
+        no_encontrado("acto")
+    archivo = (CARPETA_BACKEND / a["documento"]).resolve() if a["documento"] else None
+    if not archivo or not archivo.is_relative_to(CARPETA_BACKEND / "salida" / "documentos") or not archivo.is_file():
+        raise HTTPException(status_code=404, detail="Este acto no tiene documento guardado. Actualiza el expediente para traerlo del CEJ.")
+    return FileResponse(archivo, media_type=a["documento_tipo"] or "application/octet-stream",
+                        filename=a["documento_nombre"] or archivo.name)
 
 
 # ── Novedades ──────────────────────────────────────────────────────────────────

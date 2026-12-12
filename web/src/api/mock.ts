@@ -1,5 +1,5 @@
 import type {
-  Acto, Cuaderno, DocumentoConsultante, EdicionPerfil, EstadoActualizacion, Perfil, Expediente, ExpedienteDetalle, FiltrosExpedientes, Novedad, Usuario,
+  Acto, Cuaderno, DocumentoConsultante, EdicionPerfil, EstadoActualizacion, Perfil, Expediente, ExpedienteDetalle, FiltrosExpedientes, Novedad, PlazoEscritos, Usuario,
 } from "./types";
 
 const ahora = Date.now();
@@ -13,12 +13,12 @@ const usuario: Usuario = {
 // Datos reales opcionales: `python web/scripts/generar_datos_reales.py` crea datos-reales.local.json
 // (ignorado por git, contiene datos de terceros). Si existe, reemplaza al expediente 1 de ejemplo.
 interface Real { codigo: string; organo: string; juez: string; estado: string; etapa: string; demandante: string; demandado: string;
-  actos: Omit<Acto, "id" | "cuaderno_id" | "nuevo">[] }
+  actos: Omit<Acto, "id" | "cuaderno_id" | "nuevo" | "tiene_documento" | "documento_nombre">[] }
 const real: Real | undefined = Object.values(
   import.meta.glob<Real[]>("./datos-reales.local.json", { eager: true, import: "default" }),
 )[0]?.[0];
 
-const expedientes: Omit<Expediente, "cuadernos" | "parte_consulta">[] = [
+const expedientes: Omit<Expediente, "cuadernos" | "parte_consulta" | "ultimo_escrito">[] = [
   { id: 1, codigo: "00376-2016-0-1706-JR-CO-08", organo: "8.º Juzgado Comercial de Lima", juez: "Salazar Ramos, Carmen",
     estado: "En trámite", etapa: "Ejecución", demandante: "Banco Andino S.A.", demandado: "Inversiones Pardo S.A.C.",
     alias: "Andino vs. Pardo", cliente: "Banco Andino", etiquetas: ["comercial", "ejecución"], urgente: true,
@@ -52,6 +52,12 @@ const expedientes: Omit<Expediente, "cuadernos" | "parte_consulta">[] = [
     alias: "Cumbre — pagaré", cliente: "Financiera Cumbre", etiquetas: ["comercial"], urgente: false,
     ultima_consulta: hace(60 * 5), estado_sync: "error", novedades_sin_leer: 0 },
 ];
+
+// Último escrito de cada expediente de ejemplo, en días atrás (null: ninguno o nunca consultado).
+const diasAtras = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString().slice(0, 10);
+const escritoHace: Record<number, number | null> = { 1: 12, 2: 48, 3: 105, 4: 23, 5: 420, 6: 200, 7: null, 8: 75 };
+const ultimoEscrito = (e: { id: number; ultima_consulta: string | null }) =>
+  e.ultima_consulta && escritoHace[e.id] != null ? diasAtras(escritoHace[e.id]!) : null;
 
 const sumillas = [
   "Se resuelve: téngase por cumplido el mandato; póngase en conocimiento de las partes.",
@@ -99,6 +105,8 @@ function actosDe(id: number, n: number, nuevos: number): Acto[] {
       proveido: escrito ? d.toISOString().slice(0, 10) : "",
       sumilla: sumillas[i % sumillas.length],
       nuevo: i < nuevos,
+      tiene_documento: !escrito,
+      documento_nombre: escrito ? null : `Resolución ${numerales[(n - i - 1) % numerales.length]}.pdf`,
     };
   });
 }
@@ -133,8 +141,15 @@ function conConteo(): Expediente[] {
     ...e, novedades_sin_leer: novedades.filter((n) => n.expediente_id === e.id && !n.leida).length,
     cuadernos: nombresCuadernos[e.id]?.length ?? 0,
     parte_consulta: partes[e.id] ?? e.demandante.split(/[;,]/)[0],
+    ultimo_escrito: ultimoEscrito(e),
   }));
 }
+
+const limiteEscritos = (p: PlazoEscritos) => {
+  const d = new Date();
+  if (p.unidad === "dias") d.setDate(d.getDate() - p.cantidad); else d.setMonth(d.getMonth() - p.cantidad);
+  return d.toISOString().slice(0, 10);
+};
 
 function captchaFalso(): string {
   const alfabeto = "abcdefghkmnprstuwxyz23456789";
@@ -178,7 +193,9 @@ export const mock = {
       (!q || [e.codigo, e.alias, e.cliente, e.organo, e.demandante, e.demandado].some((c) => c.toLowerCase().includes(q))) &&
       (!f.estado || e.estado === f.estado) &&
       (!f.etiqueta || e.etiquetas.includes(f.etiqueta)) &&
-      (!f.soloNovedades || e.novedades_sin_leer > 0)));
+      (!f.soloNovedades || e.novedades_sin_leer > 0) &&
+      (!f.sinEscritos?.cantidad || (!!e.ultima_consulta && (!e.ultimo_escrito || e.ultimo_escrito < limiteEscritos(f.sinEscritos)))))
+      .sort((a, b) => (f.sinEscritos?.cantidad ? (a.ultimo_escrito ?? "").localeCompare(b.ultimo_escrito ?? "") : 0)));
   },
   async expediente(id: number): Promise<ExpedienteDetalle> {
     await pausa();
@@ -204,8 +221,13 @@ export const mock = {
     const e = expedientes.find((x) => x.id === eid);
     if (!e || !nombresCuadernos[eid] || cuadernoId % 10 > nombresCuadernos[eid].length) throw new Error("No encontramos ese cuaderno.");
     const nuevos = cuadernoId % 10 === 1 ? nuevosDe(eid) : 0;
-    if (cuadernoId === 11 && real) return copia(real.actos.map((a, i): Acto => ({ ...a, id: 11000 + i, cuaderno_id: 11, nuevo: i < nuevos })));
+    if (cuadernoId === 11 && real) return copia(real.actos.map((a, i): Acto => ({ ...a, id: 11000 + i, cuaderno_id: 11, nuevo: i < nuevos,
+      tiene_documento: a.acto !== "ESCRITO", documento_nombre: a.acto !== "ESCRITO" ? `${a.acto} ${a.resolucion}.pdf` : null })));
     return copia(actosDe(cuadernoId, actosPorCuaderno(cuadernoId), nuevos));
+  },
+  // Sin backend: un PDF mínimo para que el botón descargue algo.
+  urlDocumento(_a: Acto): string {
+    return "data:application/pdf;base64," + btoa("%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n");
   },
   async editar(id: number, c: Partial<Pick<Expediente, "alias" | "cliente" | "etiquetas" | "urgente" | "parte_consulta">>) {
     await pausa(200);
@@ -223,7 +245,7 @@ export const mock = {
   async agregar(codigo: string, parte: string, cliente = ""): Promise<EstadoActualizacion> {
     await pausa();
     if (expedientes.some((x) => x.codigo === codigo)) throw new Error("Ya sigues un expediente con ese código.");
-    const e: Omit<Expediente, "cuadernos" | "parte_consulta"> = {
+    const e: Omit<Expediente, "cuadernos" | "parte_consulta" | "ultimo_escrito"> = {
       id: Math.max(0, ...expedientes.map((x) => x.id)) + 1, codigo, organo: "Por consultar", juez: "—",
       estado: "—", etapa: "—", demandante: "—", demandado: "—", alias: "", cliente, etiquetas: [],
       urgente: false, ultima_consulta: null, estado_sync: "en_cola", novedades_sin_leer: 0,

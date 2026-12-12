@@ -98,6 +98,11 @@ CREATE TABLE acto (
     proveido             DATE,
     sumilla              TEXT,
     huella               TEXT    NOT NULL,
+    documento            TEXT,               -- archivo descargado del CEJ (ruta relativa a backend/), si lo hay
+    documento_nombre     TEXT,
+    documento_tipo       TEXT,
+    fecha_ingreso        DATE,               -- cuándo se presentó (escritos); «Fecha de Ingreso» del CEJ
+    documento_fallo      TIMESTAMPTZ,        -- último intento fallido: no se reintenta antes de 24 h
     primera_consulta_id  BIGINT  REFERENCES consulta(id) ON DELETE SET NULL,
     UNIQUE (cuaderno_id, huella)         -- la identidad del acto es su contenido, no su número
 );

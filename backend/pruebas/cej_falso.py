@@ -13,7 +13,11 @@ Casos: 01500-2023-0-1801-JR-CI-05 con parte TORRES (2 cuadernos) y
 Para las pruebas: GET /_captcha (texto actual), /_nuevo_acto, /_nuevo_cuaderno, /_cambiar_estado,
 /_pedir_identidad (la próxima consulta pide DNI), /_error_ajax?veces=N (las próximas N consultas
 responden con el alert «Error: [object Object]», como el CEJ real), /_solo_navegacion (el detalle solo se entrega al
-navegar, no por fetch: obliga a la extensión a usar su plan B).
+navegar, no por fetch: obliga a la extensión a usar su plan B), /_trampa (cuántas veces se siguió el enlace
+oculto de trampa: debe ser 0), /_documentos (cuántos documentos se descargaron), /_documentos_fallan
+(desde ahí, los documentos de resoluciones múltiplos de 4 responden con una página en vez del archivo).
+Los actos que no son escritos traen un enlace «Descargar» (documentoD.html?nid=…) y, al lado, el enlace
+oculto con nid=FALSO que el CEJ real pone como trampa para robots.
 """
 
 import random
@@ -24,7 +28,8 @@ from fastapi import FastAPI, Form, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse, Response
 
 app = FastAPI()
-ESTADO = {"captcha": "", "identidad": False, "estado": "EN TRAMITE", "solo_navegacion": False, "errores_ajax": 0}
+ESTADO = {"captcha": "", "identidad": False, "estado": "EN TRAMITE", "solo_navegacion": False, "errores_ajax": 0,
+          "trampa": 0, "documentos": 0, "fallan": False, "pedidos_fallidos": 0}
 SUMILLAS = ["SE RESUELVE: TENGASE POR CUMPLIDO EL MANDATO.", "CORRASE TRASLADO A LA PARTE DEMANDADA.",
             "AGREGUESE A LOS AUTOS.", "SE SEÑALA FECHA PARA AUDIENCIA UNICA."]
 
@@ -158,6 +163,10 @@ def detalle(request: Request, cuaderno: str = Form(...)):
                     + (par("Fecha de Resolución", a["fecha"]) if a["fecha"] else par("Fecha de Ingreso", a["proveido"]))
                     + par("Resolución", a["res"]) + par("Tipo de Notificación", a["notif"]) + par("Acto", a["acto"])
                     + par("Fojas", a["fojas"]) + par("Proveido", a["proveido"]) + par("Sumilla", a["sumilla"])
+                    + (f'<div class="dBotonDesc"><a class="aDescarg" href="documentoD.html?nid={_nid(cuaderno, a)}" '
+                       f'title="Descargar">Descargar</a><a href="/cej/forms/documentoD.html?nid=FALSO" '
+                       f'style="display:none; visibility:hidden;" aria-hidden="true" rel="nofollow">Descargar</a></div>'
+                       if a["acto"] != "ESCRITO" else "")
                     + f'</div><div id="myModal-{i}-1" class="modal fade"><div class="roptionss">Destinatario:</div>'
                       f'<div class="fleft">NOTIFICACION QUE NO DEBE GUARDARSE</div></div></div>')
     return f"""<!doctype html><html><head><meta charset="utf-8"><title>Detalle</title></head><body>
@@ -169,6 +178,45 @@ def detalle(request: Request, cuaderno: str = Form(...)):
 <div class="partes"><div>DEMANDANTE</div><div>NATURAL</div><div>{caso["demandante"]}</div></div>
 <div class="partes"><div>DEMANDADO</div><div>JURIDICA</div><div>{caso["demandado"]}</div></div>
 <h3>SEGUIMIENTO DEL EXPEDIENTE</h3>{paneles}</body></html>"""
+
+
+def _nid(cuaderno: str, a: dict) -> str:
+    return (cuaderno + "R" + a["res"]).replace("-", "")
+
+
+@app.get("/cej/forms/documentoD.html")
+def documento(nid: str):
+    if nid == "FALSO":
+        ESTADO["trampa"] += 1
+        return HTMLResponse("<!doctype html><html><body>Acceso no permitido</body></html>", status_code=403)
+    res = nid.rsplit("R", 1)[-1]
+    if ESTADO["fallan"] and res.isdigit() and int(res) % 4 == 0:
+        ESTADO["pedidos_fallidos"] += 1
+        return HTMLResponse("<!doctype html><html><body>Documento no disponible</body></html>")
+    ESTADO["documentos"] += 1
+    texto = f"Resolucion {nid}"
+    pdf = (b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+           b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 100]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj\n"
+           b"4 0 obj<</Length 60>>stream\nBT /F1 14 Tf 20 50 Td (" + texto.encode() + b") Tj ET\nendstream endobj\n"
+           b"5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF\n")
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{nid}.pdf"'})
+
+
+@app.get("/_trampa")
+def trampa():
+    return {"trampa": ESTADO["trampa"], "documentos": ESTADO["documentos"], "pedidos_fallidos": ESTADO["pedidos_fallidos"]}
+
+
+@app.get("/_documentos_fallan")
+def documentos_fallan():
+    ESTADO["fallan"] = True
+    return {"ok": True}
+
+
+@app.get("/_documentos")
+def documentos():
+    return {"documentos": ESTADO["documentos"]}
 
 
 @app.get("/_recargar")

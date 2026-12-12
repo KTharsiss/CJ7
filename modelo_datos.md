@@ -56,10 +56,12 @@ erDiagram
 - `primera_consulta_id`: la consulta en la que apareció; sirve para detectar cuadernos nuevos.
 
 ### acto (hasta la sumilla)
-`id, cuaderno_id, numero, fecha_resolucion, resolucion, acto, tipo_notificacion, fojas, proveido, sumilla, huella, primera_consulta_id`
+`id, cuaderno_id, numero, fecha_resolucion, resolucion, acto, tipo_notificacion, fojas, proveido, sumilla, huella, fecha_ingreso, documento, documento_nombre, documento_tipo, documento_fallo, primera_consulta_id`
 - Cambia `expediente_id` por `cuaderno_id`: el acto pertenece a un cuaderno, y el cuaderno al expediente.
 - `UNIQUE(cuaderno_id, huella)`: la identidad del acto es su contenido. `numero` es solo su posición en el reporte (1 = el más reciente) y **cambia cada vez que llega un acto nuevo**, por eso no es único y se actualiza en cada consulta.
 - `huella`: SHA-1 de fecha, resolución, acto, notificación, fojas, proveído y sumilla. Si dos actos tienen el mismo contenido, se distinguen por su orden desde el más antiguo (`#2`, `#3`), que no cambia cuando llegan actos nuevos.
+- `fecha_ingreso`: la «Fecha de Ingreso» del CEJ, cuándo se presentó un escrito. No entra en la huella. La lista de expedientes muestra el último escrito (`acto = ESCRITO`, en cualquier cuaderno) y filtra los que no tienen escritos en los últimos N meses. Los actos guardados antes de esta columna la reciben en su siguiente consulta, o al momento con `backend/rellenar_fecha_ingreso.py` (lee los HTML ya descargados).
+- `documento`, `documento_nombre`, `documento_tipo`: el archivo que el CEJ ofrece en «Descargar» (resolución, decreto…), si lo hay. El enlace del CEJ solo sirve dentro de su sesión, así que la extensión lo descarga durante la consulta y el backend lo guarda en `backend/salida/documentos/` (no se sube a git). `documento` es la ruta relativa a `backend/`. Se descargan solo los que faltan, hasta `CEJ_MAX_DOCUMENTOS` (40) por consulta. Si el CEJ no entrega uno, `documento_fallo` guarda la hora y no se vuelve a pedir hasta pasadas `CEJ_REINTENTO_DOCUMENTO_H` (24) horas.
 
 ### consulta
 `id, expediente_id, usuario_id, inicio, resultado (ok, captcha_fallido, bloqueado, sin_resultados, error_parser), cuadernos_leidos, paginas_leidas, actos_encontrados, html_uri`

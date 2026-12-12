@@ -1,4 +1,4 @@
-import { ChevronRight, Flag } from "lucide-react";
+import { ChevronRight, Download, Flag } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api/client";
@@ -193,6 +193,15 @@ export function ActoItem({ a }: { a: Acto }) {
             </>
           ) : <p className="vacia">Sin sumilla.</p>}
         </div>
+        {a.tiene_documento && (
+          <div className="acto-pie">
+            <a className="btn btn-sm" href={api.urlDocumento(a)} download={a.documento_nombre ?? true}>
+              <Download aria-hidden="true" />
+              {a.acto ? `Descargar ${a.acto.toLowerCase()}` : "Descargar documento"}
+            </a>
+            {a.documento_nombre && <span className="acto-archivo">{a.documento_nombre}</span>}
+          </div>
+        )}
       </article>
     </li>
   );

@@ -12,7 +12,9 @@ Flujo por expediente:
 2. La página /actualizar de la web se lo pasa a la extensión, que abre una pestaña del CEJ.
 3. La extensión habla con /api/v1/ext/* usando el token: manda la imagen del CAPTCHA, recoge el texto
    que leyó el OCR (o que escribió el abogado) y, al final, envía el HTML de cada cuaderno.
-4. procesador.py guarda cuadernos, actos y novedades.
+4. Antes del reporte, la extensión pregunta qué documentos de actos faltan (/documentos/faltantes), los
+   descarga del CEJ con la sesión de esa pestaña (el enlace no sirve fuera de ella) y los sube uno a uno.
+5. procesador.py guarda cuadernos, actos (con su documento, si llegó) y novedades.
 
 Un expediente recién agregado (alta) no existe en la base hasta que su primera consulta sale bien:
 viaja en memoria con id None y se inserta en la misma transacción que sus cuadernos. Si la consulta
@@ -23,6 +25,8 @@ El documento de identidad, si el CEJ lo pide, va de la web a la extensión direc
 
 from __future__ import annotations
 
+import base64
+import binascii
 import os
 import queue
 import random
@@ -63,6 +67,15 @@ AVISO_EXTENSION_S = 45          # si la extensión no da señales en este tiempo
 REINTENTAR = {"captcha_fallido", "bloqueado", "error_parser"}
 PAUSAS_REINTENTO_S = (15, 30, 60, 120)   # pausa antes de cada reintento (la última se repite)
 CARPETA_HTML = Path(__file__).resolve().parent / "salida" / "html"   # HTML crudo (datos de terceros: no se sube)
+CARPETA_DOCS = Path(__file__).resolve().parent / "salida" / "documentos"   # documentos de los actos (tampoco se suben)
+# Documentos por consulta: los que falten se piden en las siguientes, para no cargar al CEJ de golpe.
+MAX_DOCUMENTOS = int(os.environ.get("CEJ_MAX_DOCUMENTOS", "40"))
+MAX_BYTES_DOCUMENTO = 30 * 1024 * 1024
+# Un documento que el CEJ no entregó no se vuelve a pedir en cada consulta: se espera este tiempo.
+REINTENTO_DOCUMENTO_H = float(os.environ.get("CEJ_REINTENTO_DOCUMENTO_H", "24"))
+EXTENSIONES = {"application/pdf": ".pdf", "application/msword": ".doc",
+               "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+               "image/jpeg": ".jpg", "image/png": ".png", "image/tiff": ".tif", "application/zip": ".zip"}
 
 router = APIRouter(prefix="/api/v1/actualizaciones")
 router_ext = APIRouter(prefix="/api/v1/ext")
@@ -85,10 +98,15 @@ class Actualizacion:
         self._cancelar = threading.Event()
         self._captcha: Optional[str] = None
         self.trabajo: Optional[dict] = None
+        self._exp: Optional[dict] = None
+        self._docs_pedidos: dict[tuple[str, str], str] = {}   # (cuaderno, huella) → url que se pidió descargar
+        self._docs: dict[tuple[str, str], dict] = {}          # (cuaderno, huella) → {documento, nombre, tipo}
+        self._docs_pendientes = 0                              # los que no entraron por MAX_DOCUMENTOS
         self.estado = {
             "fase": "iniciando", "total": len(expedientes), "hechos": 0, "fallidos": 0,
             "actual": None, "actual_nombre": None, "captcha_img": None, "captcha_sugerencia": None, "intento": 1,
             "mensaje": "", "resultados": [], "trabajo": None,
+            "documentos": None,   # {total, actual, guardados, pendientes} mientras se descargan los del expediente
         }
 
     # ── estado compartido con la web ───────────────────────────────────────────
@@ -129,6 +147,68 @@ class Actualizacion:
     def evento(self, ev: dict):
         self._eventos.put(ev)
 
+    def documentos_faltantes(self, cuadernos: list[dict]) -> list[dict]:
+        """Actos de estos reportes con documento en el CEJ que todavía no está guardado. Se saltan los que
+        fallaron hace menos de REINTENTO_DOCUMENTO_H horas y, pasado MAX_DOCUMENTOS, el resto queda para después."""
+        exp = self._exp
+        if exp is None:
+            return []
+        guardados: set[tuple[str, str]] = set(self._docs)
+        if exp["id"] is not None:
+            with db() as con:
+                guardados |= {(r["codigo"], r["huella"]) for r in con.execute(
+                    """SELECT c.codigo, a.huella FROM acto a JOIN cuaderno c ON c.id = a.cuaderno_id
+                       WHERE c.expediente_id = %(e)s
+                         AND (a.documento IS NOT NULL
+                              OR a.documento_fallo > now() - make_interval(secs => %(s)s))""",
+                    {"e": exp["id"], "s": REINTENTO_DOCUMENTO_H * 3600}).fetchall()}
+        faltan, pendientes = [], 0
+        for c in cuadernos:
+            try:
+                d = parsear_reporte(c.get("html") or "")
+            except Exception:
+                continue
+            codigo = d["codigo"] or c.get("codigo") or ""
+            for a in d["actos"]:
+                clave = (codigo, a["huella"])
+                if not a["documento_url"] or clave in guardados:
+                    continue
+                guardados.add(clave)
+                if len(faltan) >= MAX_DOCUMENTOS:
+                    pendientes += 1
+                    continue
+                faltan.append({"cuaderno": codigo, "huella": a["huella"], "url": a["documento_url"],
+                               "acto": a["acto"] or "acto", "fecha": a["fecha_resolucion"]})
+        with self._lock:
+            self._docs_pedidos.update({(f["cuaderno"], f["huella"]): f["url"] for f in faltan})
+            self._docs_pendientes = pendientes
+            if faltan:
+                self.estado.update(documentos={"total": len(faltan), "actual": 0, "guardados": 0, "pendientes": pendientes},
+                                   mensaje=f"Descargando los documentos de {len(faltan)} acto(s) nuevos o que faltaban…")
+        return faltan
+
+    def guardar_documento(self, cuaderno: str, huella: str, nombre: str, tipo: str, datos: bytes):
+        """Guarda un documento que la extensión bajó del CEJ. Solo los que se le pidieron."""
+        clave = (cuaderno, huella)
+        with self._lock:
+            if clave not in self._docs_pedidos:
+                raise HTTPException(status_code=400, detail="Ese documento no se pidió.")
+        tipo = (tipo or "application/octet-stream").split(";")[0].strip().lower()
+        ext = EXTENSIONES.get(tipo) or (Path(nombre).suffix.lower() if re.fullmatch(r"\.\w{1,5}", Path(nombre).suffix) else ".bin")
+        carpeta = CARPETA_DOCS / re.sub(r"[^\w-]", "_", cuaderno)
+        carpeta.mkdir(parents=True, exist_ok=True)
+        archivo = carpeta / (re.sub(r"[^\w-]", "_", huella) + ext)
+        archivo.write_bytes(datos)
+        nombre = re.sub(r'[\\/:*?"<>|\r\n]', "_", nombre).strip() or archivo.name
+        if not Path(nombre).suffix:
+            nombre += ext
+        with self._lock:
+            self._docs[clave] = {"documento": str(archivo.relative_to(CARPETA_DOCS.parent.parent)).replace("\\", "/"),
+                                 "nombre": nombre[:200], "tipo": tipo}
+            if self.estado["documentos"]:
+                d = self.estado["documentos"]
+                self.estado["documentos"] = {**d, "guardados": d["guardados"] + 1}
+
     # ── hilo de la actualización ───────────────────────────────────────────────
     def ejecutar(self):
         try:
@@ -163,6 +243,10 @@ class Actualizacion:
         self.trabajo = None
 
     def _uno(self, exp: dict):
+        self._exp = exp
+        with self._lock:
+            self._docs_pedidos, self._docs, self._docs_pendientes = {}, {}, 0
+            self.estado["documentos"] = None
         nombre = exp["alias"] or exp["codigo"]
         self._set(actual=exp["codigo"], actual_nombre=nombre, intento=1, captcha_img=None)
         parte = (exp.get("parte_consulta") or "").strip()
@@ -229,7 +313,10 @@ class Actualizacion:
                           intento=ev.get("intento") or 1, mensaje=ev.get("detalle") or "")
                 threading.Thread(target=self._sugerir_captcha, args=(ev.get("img"),), daemon=True).start()
             elif tipo == "progreso":
-                self._set(fase="consultando", mensaje=ev.get("detalle") or "Consultando el CEJ…")
+                with self._lock:
+                    self.estado.update(fase="consultando", mensaje=ev.get("detalle") or "Consultando el CEJ…")
+                    if ev.get("doc_actual") and self.estado["documentos"]:
+                        self.estado["documentos"] = {**self.estado["documentos"], "actual": ev["doc_actual"]}
             elif tipo == "verificacion":
                 self._set(fase="bloqueado", captcha_img=None,
                           mensaje="El CEJ pidió una verificación de seguridad. Complétala en la pestaña del CEJ que "
@@ -284,7 +371,10 @@ class Actualizacion:
                         {"u": self.usuario_id, "c": exp["codigo"], "cli": exp.get("cliente") or "",
                          "p": exp["parte_consulta"]}).fetchone()["id"]
                 try:
-                    res = procesador.registrar_ok(con, exp, self.usuario_id, cuadernos, uri)
+                    with self._lock:
+                        docs = dict(self._docs)
+                        fallidos = set(self._docs_pedidos) - set(docs)   # pedidos que no llegaron
+                    res = procesador.registrar_ok(con, exp, self.usuario_id, cuadernos, uri, docs, fallidos)
                 except Exception:
                     if exp.get("alta"):
                         exp["id"] = None   # la transacción se deshace: el alta no llegó a guardarse
@@ -301,6 +391,7 @@ class Actualizacion:
         detalle = (f"{res['cuadernos']} cuaderno(s), {res['actos']} actos. " +
                    ("Primera consulta: queda como base." if res["linea_base"] else
                     f"{res['novedades']} novedad(es)." if res["novedades"] else "Sin cambios."))
+        detalle += _resumen_documentos(len(docs), len(fallidos), self._docs_pendientes)
         self._fin(exp, "ok", detalle, uri, res["novedades"])
 
     def _registrar_fallo(self, exp: dict, resultado: str, uri: Optional[str]):
@@ -313,6 +404,7 @@ class Actualizacion:
         self._soltar_trabajo()
         with self._lock:
             self.estado["trabajo"] = None
+            self.estado["documentos"] = None
             self.estado["resultados"].append({"expediente_id": exp["id"], "codigo": exp["codigo"],
                                               "nombre": exp["alias"] or exp["codigo"], "resultado": resultado,
                                               "detalle": detalle, "novedades": novedades})
@@ -343,7 +435,20 @@ def _identidad(p: Optional[dict]) -> Optional[dict]:
 def _inactiva() -> dict:
     return {"fase": "inactiva", "total": 0, "hechos": 0, "fallidos": 0, "actual": None, "actual_nombre": None,
             "captcha_img": None, "captcha_sugerencia": None, "intento": 1, "mensaje": "", "resultados": [],
-            "trabajo": None}
+            "trabajo": None, "documentos": None}
+
+
+def _resumen_documentos(guardados: int, fallidos: int, pendientes: int) -> str:
+    """Frase para el resultado del expediente; vacía si no hubo nada que descargar."""
+    partes = []
+    if guardados:
+        partes.append(f"{guardados} documento(s) descargado(s)")
+    if fallidos:
+        h = f"{REINTENTO_DOCUMENTO_H:g}"
+        partes.append(f"{fallidos} que el CEJ no entregó (se reintentan en {h} h)")
+    if pendientes:
+        partes.append(f"{pendientes} quedan para la próxima consulta")
+    return (" " + "; ".join(partes) + ".") if partes else ""
 
 
 def _actual(u: int) -> Optional[Actualizacion]:
@@ -468,6 +573,7 @@ def ext_captcha(id: str, x_cej_token: str = Header(default="")):
 class EventoExt(BaseModel):
     id: str
     tipo: str                               # captcha, progreso, verificacion, identidad, reporte, error
+    doc_actual: Optional[int] = None        # en "progreso": n.º del documento que se está descargando
     img: Optional[str] = None
     intento: Optional[int] = None
     detalle: Optional[str] = None
@@ -475,6 +581,38 @@ class EventoExt(BaseModel):
     html: Optional[str] = None
     lista: Optional[str] = None             # en "reporte": HTML de la lista de cuadernos
     cuadernos: Optional[list[dict]] = None  # en "reporte": [{codigo, html}]
+
+
+class Faltantes(BaseModel):
+    id: str
+    cuadernos: list[dict]                   # [{codigo, html}], los mismos que irán en el reporte
+
+
+@router_ext.post("/documentos/faltantes")
+def ext_faltantes(datos: Faltantes, x_cej_token: str = Header(default="")):
+    return {"descargar": _por(x_cej_token, datos.id).documentos_faltantes(datos.cuadernos)}
+
+
+class DocumentoExt(BaseModel):
+    id: str
+    cuaderno: str
+    huella: str
+    nombre: str = ""
+    tipo: str = ""
+    b64: str
+
+
+@router_ext.post("/documentos")
+def ext_documento(d: DocumentoExt, x_cej_token: str = Header(default="")):
+    a = _por(x_cej_token, d.id)
+    try:
+        datos = base64.b64decode(d.b64, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(status_code=400, detail="El documento no llegó bien.")
+    if not datos or len(datos) > MAX_BYTES_DOCUMENTO:
+        raise HTTPException(status_code=400, detail="El documento está vacío o es demasiado grande.")
+    a.guardar_documento(d.cuaderno, d.huella, d.nombre, d.tipo, datos)
+    return {"ok": True}
 
 
 @router_ext.post("/evento")

@@ -2,7 +2,7 @@ import { Loader2, PlugZap, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, modoMock } from "../api/client";
-import type { DocumentoConsultante, EstadoActualizacion, ResultadoConsulta, TrabajoExtension } from "../api/types";
+import type { DescargaDocumentos, DocumentoConsultante, EstadoActualizacion, ResultadoConsulta, TrabajoExtension } from "../api/types";
 import ActualizarTodos from "../components/ActualizarTodos";
 import FormDocumento from "../components/FormDocumento";
 import { enviarAExtension, versionExtension } from "../lib/extension";
@@ -110,6 +110,7 @@ export default function Actualizar() {
           {(["iniciando", "consultando", "pausa"].includes(est.fase) || (est.fase === "esperando_extension" && (hayExtension !== false || modoMock))) && (
             <p className="trabajando" role="status"><Loader2 aria-hidden="true" className="girar" />{est.mensaje || "Trabajando…"}</p>
           )}
+          {est.fase === "consultando" && est.documentos && <Descargas d={est.documentos} />}
 
           <p style={{ marginTop: "1rem" }}><button className="btn btn-ghost btn-sm" onClick={cancelar}>Cancelar actualización</button></p>
         </div>
@@ -201,6 +202,23 @@ function FormCaptcha({ est, onEnviado }: { est: EstadoActualizacion; onEnviado: 
         )}
       </form>
     </>
+  );
+}
+
+// Documentos de los actos del expediente en curso: solo se piden los que faltan, así que en las
+// siguientes consultas esta parte suele no aparecer o ser corta.
+function Descargas({ d }: { d: DescargaDocumentos }) {
+  const pct = d.total ? Math.round((Math.max(d.actual - 1, 0) / d.total) * 100) : 0;
+  return (
+    <div className="descargas">
+      <p className="ayuda" id="docs-txt">
+        Documentos de los actos: {Math.min(d.actual || 1, d.total)} de {d.total}
+        {d.guardados ? `, ${d.guardados} guardados` : ""}. Solo se descargan los que aún no tienes.
+        {d.pendientes > 0 && ` Otros ${d.pendientes} quedan para la próxima consulta.`}
+      </p>
+      <div className="progreso progreso-fino" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}
+        aria-describedby="docs-txt"><i style={{ width: `${pct}%` }} /></div>
+    </div>
   );
 }
 

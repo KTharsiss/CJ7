@@ -1,6 +1,8 @@
 // Content script en el CEJ. Solo actúa en la pestaña que abrió la extensión para un trabajo.
 // Rellena el formulario, manda la imagen del CAPTCHA a la web (vía el backend), escribe lo que el
 // abogado teclea, pulsa Consultar y envía el reporte de CADA cuaderno de la lista de resultados.
+// Antes del reporte descarga los documentos de los actos que el backend aún no tiene: el enlace
+// «Descargar» del CEJ solo funciona dentro de esta sesión, así que no se puede bajar después.
 // No resuelve CAPTCHAs ni pasa verificaciones: si el CEJ pide una, trae la pestaña al frente.
 (() => {
   // Selectores del formulario (tomados del CEJ real; ajusta aquí si cambia).
@@ -170,6 +172,62 @@
     } catch (_) { return null; }
   }
 
+  // ── Documentos de los actos ────────────────────────────────────────────────
+  const PAUSA_DOCUMENTO_MS = 1200;
+  const aBase64 = (blob) => new Promise((ok, mal) => {
+    const fr = new FileReader();
+    fr.onload = () => ok(String(fr.result).split(",")[1] || "");
+    fr.onerror = () => mal(fr.error);
+    fr.readAsDataURL(blob);
+  });
+  function nombreDe(cd) {
+    if (!cd) return "";
+    const m8 = /filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/.exec(cd);
+    if (m8) { try { return decodeURIComponent(m8[1].trim()); } catch (_) {} }
+    const m = /filename\s*=\s*"?([^";]+)"?/i.exec(cd);
+    return m ? m[1].trim() : "";
+  }
+  // Pide el documento. Si el CEJ responde con una página que lo incrusta (iframe/embed), se sigue una vez.
+  async function bajar(ruta, saltos = 1) {
+    const url = new URL(ruta, location.href);
+    if (url.origin !== location.origin) return null;   // solo documentos del mismo CEJ
+    const r = await fetch(url.href, { credentials: "include" });
+    if (!r.ok) return null;
+    const tipo = r.headers.get("content-type") || "";
+    if (/text\/html/i.test(tipo)) {
+      if (saltos <= 0) return null;
+      const html = decodificar(await r.arrayBuffer(), tipo);
+      const m = /<(?:iframe|embed|object)[^>]+(?:src|data)\s*=\s*["']([^"']+)["']/i.exec(html);
+      return m ? bajar(new URL(m[1], r.url).href, saltos - 1) : null;
+    }
+    return { blob: await r.blob(), tipo, nombre: nombreDe(r.headers.get("content-disposition")) };
+  }
+  async function descargarDocumentos(id, cuadernos, evento) {
+    const r = await api("/api/v1/ext/documentos/faltantes", "POST", { id, cuadernos });
+    const lista = (r && r.descargar) || [];
+    let bajados = 0;
+    for (let i = 0; i < lista.length; i++) {
+      const d = lista[i];
+      await evento("progreso", { detalle: `Descargando documento ${i + 1} de ${lista.length}…`, doc_actual: i + 1 });
+      try {
+        const doc = await bajar(d.url);
+        if (doc && doc.blob.size > 0) {
+          const nombre = doc.nombre || [d.acto, d.fecha].filter(Boolean).join(" ");
+          const ok = await api("/api/v1/ext/documentos", "POST",
+            { id, cuaderno: d.cuaderno, huella: d.huella, nombre, tipo: doc.tipo, b64: await aBase64(doc.blob) });
+          if (ok && ok.ok) bajados++;
+        }
+      } catch (e) { console.warn("[Seguimiento CEJ] documento", e); }
+      if (i < lista.length - 1) await dormir(PAUSA_DOCUMENTO_MS);   // sin prisa: es el servidor del CEJ
+    }
+    return bajados;
+  }
+  async function enviarReporte(id, evento, cuadernos, lista) {
+    try { await descargarDocumentos(id, cuadernos, evento); }
+    catch (e) { console.warn("[Seguimiento CEJ] documentos", e); }   // sin documentos, el reporte igual se envía
+    await evento("reporte", lista === undefined ? { cuadernos } : { cuadernos, lista });
+  }
+
   async function leerCuadernos(j, evento) {
     const items = itemsDetalle();
     const codigos = items.map((it) => codigoCerca(it.boton));
@@ -187,7 +245,7 @@
       cuadernos.push({ codigo: codigos[i], html });
       if (i < items.length - 1) await dormir(1500);   // sin prisa entre cuadernos
     }
-    await evento("reporte", { cuadernos, lista });
+    await enviarReporte(j.job.id, evento, cuadernos, lista);
     await bg({ t: "fin" });
   }
 
@@ -249,7 +307,7 @@
       if (hayReporte()) {
         const cuadernos = [...j.cuadernos, { codigo: j.codigos[j.idx], html: dom() }];
         if (j.idx + 1 >= j.total) {
-          await evento("reporte", { cuadernos, lista: j.lista });
+          await enviarReporte(id, evento, cuadernos, j.lista);
           await bg({ t: "fin" });
           return "fin";
         }
@@ -268,7 +326,7 @@
         items[j.idx].boton.click();
       } else if (Date.now() - j.t > 20000) {
         // No se pudo volver a la lista: se envía lo que se leyó.
-        await evento("reporte", { cuadernos: j.cuadernos, lista: j.lista });
+        await enviarReporte(id, evento, j.cuadernos, j.lista);
         await bg({ t: "fin" });
         return "fin";
       }
@@ -297,7 +355,7 @@
       }
       if (itemsDetalle().length) { await fase({ fase: "leyendo" }); await leerCuadernos(j, evento); return "seguir"; }
       if (hayReporte()) {                            // un solo cuaderno: el CEJ fue directo al reporte
-        await evento("reporte", { cuadernos: [{ codigo: null, html: dom() }] });
+        await enviarReporte(id, evento, [{ codigo: null, html: dom() }]);
         await bg({ t: "fin" });
         return "fin";
       }

@@ -38,13 +38,28 @@ def _novedad(con, exp_id: int, tipo: str, detalle: str, acto_id=None, cuaderno_i
     )
 
 
+def _poner_documento(con, acto_id: int, doc: dict) -> None:
+    con.execute("""UPDATE acto SET documento = %(d)s, documento_nombre = %(n)s, documento_tipo = %(t)s,
+                                   documento_fallo = NULL
+                   WHERE id = %(id)s""", {"d": doc["documento"], "n": doc["nombre"], "t": doc["tipo"], "id": acto_id})
+
+
+def _anotar_fallo(con, acto_id: int) -> None:
+    """El CEJ no entregó el documento: no se vuelve a pedir hasta que pase CEJ_REINTENTO_DOCUMENTO_H."""
+    con.execute("UPDATE acto SET documento_fallo = now() WHERE id = %(id)s AND documento IS NULL", {"id": acto_id})
+
+
 # Resto del «Reporte de expediente»: se guardan tal cual, sin generar novedades.
 CAMPOS_REPORTE = ("distrito", "especialista", "fecha_inicio", "proceso", "observacion", "especialidad", "materia",
                   "fecha_conclusion", "ubicacion", "motivo_conclusion", "sumilla")
 
 
-def registrar_ok(con, exp: dict, usuario_id: int, cuadernos: list[dict], html_uri: str | None) -> dict:
+def registrar_ok(con, exp: dict, usuario_id: int, cuadernos: list[dict], html_uri: str | None,
+                 documentos: dict | None = None, documentos_fallidos: set | None = None) -> dict:
     """`cuadernos`: lo que devuelve cej_parser.parsear_reporte para cada cuaderno, con `codigo`.
+    `documentos`: (código del cuaderno, huella) → {documento, nombre, tipo}, los que la extensión descargó.
+    `documentos_fallidos`: (código del cuaderno, huella) que se pidieron y no llegaron: se anota la hora del fallo
+    para no volver a pedirlos en cada consulta.
     Devuelve un resumen: {linea_base, novedades, actos, cuadernos}."""
     eid = exp["id"]
     linea_base = not con.execute(
@@ -74,6 +89,8 @@ def registrar_ok(con, exp: dict, usuario_id: int, cuadernos: list[dict], html_ur
                 _novedad(con, eid, tipo, f"{txt}: de «{antes}» a «{ahora}»")
                 novedades += 1
 
+    documentos = documentos or {}
+    documentos_fallidos = documentos_fallidos or set()
     vistos_cuadernos = set()
     for orden, c in enumerate(cuadernos, start=1):
         codigo = c["codigo"] or f"{exp['codigo']}#{orden}"
@@ -100,19 +117,29 @@ def registrar_ok(con, exp: dict, usuario_id: int, cuadernos: list[dict], html_ur
         vistas = set()
         for a in c["actos"]:
             vistas.add(a["huella"])
+            clave = (c["codigo"] or "", a["huella"])
+            doc = documentos.get(clave) or {}
             if a["huella"] in existentes:
-                con.execute("UPDATE acto SET numero = %(n)s WHERE id = %(id)s",
-                            {"n": a["numero"], "id": existentes[a["huella"]]})
+                con.execute("UPDATE acto SET numero = %(n)s, fecha_ingreso = COALESCE(%(fi)s, fecha_ingreso) WHERE id = %(id)s",
+                            {"n": a["numero"], "fi": a.get("fecha_ingreso"), "id": existentes[a["huella"]]})
+                if doc:
+                    _poner_documento(con, existentes[a["huella"]], doc)
+                elif clave in documentos_fallidos:
+                    _anotar_fallo(con, existentes[a["huella"]])
                 continue
             aid = con.execute(
                 """INSERT INTO acto (cuaderno_id, numero, fecha_resolucion, resolucion, acto, tipo_notificacion,
-                                     fojas, proveido, sumilla, huella, primera_consulta_id)
+                                     fojas, proveido, sumilla, huella, fecha_ingreso, primera_consulta_id)
                    VALUES (%(c)s, %(numero)s, %(fecha_resolucion)s, NULLIF(%(resolucion)s, ''), NULLIF(%(acto)s, ''),
                            NULLIF(%(tipo_notificacion)s, ''), NULLIF(%(fojas)s, ''), %(proveido)s,
-                           NULLIF(%(sumilla)s, ''), %(huella)s, %(q)s)
+                           NULLIF(%(sumilla)s, ''), %(huella)s, %(fecha_ingreso)s, %(q)s)
                    RETURNING id""",
-                {**a, "c": cid, "q": consulta_id},
+                {"fecha_ingreso": None, **a, "c": cid, "q": consulta_id},
             ).fetchone()["id"]
+            if doc:
+                _poner_documento(con, aid, doc)
+            elif clave in documentos_fallidos:
+                _anotar_fallo(con, aid)
             if not linea_base and not cuaderno_nuevo:
                 res = f", resolución {a['resolucion']}" if a["resolucion"] else ""
                 _novedad(con, eid, "acto_nuevo", f"Cuaderno {nombre}: nuevo acto {a['acto'] or 'sin nombre'}{res}",

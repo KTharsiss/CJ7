@@ -203,6 +203,17 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .celda-exp .codigo { display: block; margin-top: 0.1rem; }
 .celda-organo span { display: block; color: var(--ink-3); font-size: 0.8125rem; }
 .celda-cuando { color: var(--ink-3); white-space: nowrap; }
+.celda-escrito { white-space: nowrap; color: var(--ink-2); }
+.escrito-fecha { display: block; font-size: 0.8125rem; color: var(--ink-3); }
+/* Mucho tiempo sin escritos: en el granate de la marca, sin llegar a parecer un error */
+.escrito-viejo { color: var(--accent); font-weight: 640; }
+.filtro-nota { margin: -0.4rem 0 0.75rem; }
+.etq-movil { display: none; }
+/* Plazo numérico del filtro de escritos: se lee como una frase */
+.plazo { display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; font-size: 0.875rem; color: var(--ink-2); }
+.plazo .plazo-n { width: 4.75rem; text-align: right; font-variant-numeric: tabular-nums; }
+.plazo .plazo-u { width: auto; }
+.plazo-activo label { color: var(--accent); font-weight: 600; }
 .celda-exp .partes { display: block; color: var(--ink-3); font-size: 0.8125rem; margin-top: 0.15rem; max-width: 34rem; text-wrap: pretty; }
 .fila-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem; margin-top: 0.45rem; }
 .tabla-click tbody tr { cursor: pointer; }
@@ -305,6 +316,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .acto-sumilla .juzgado { border-left: 3px solid var(--accent-tint); padding-left: 0.85rem; }
 .acto-sumilla .vacia { color: var(--ink-3); font-style: italic; font-size: 0.875rem; }
 .acto-mas { grid-column: 2; justify-self: start; margin-left: 0.3rem; }
+/* Documento adjunto del acto: alineado con el texto de la sumilla, separado como un anexo engrapado */
+.acto-pie { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; padding: 0.7rem 1rem 0.8rem 7.9rem; border-top: 1px dashed var(--line-strong); }
+.acto-pie .btn { color: var(--accent); border-color: var(--line-strong); }
+.acto-pie .btn:hover { background: var(--accent-tint); border-color: var(--accent); color: var(--accent-hover); }
+.acto-archivo { font-size: 0.8125rem; color: var(--ink-3); overflow-wrap: anywhere; }
 
 @media (max-width: 72rem) {
   .acto-campos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -322,6 +338,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .celda { padding: 0.55rem 0.7rem 0.6rem; }
   .acto-sumilla { grid-template-columns: 1fr; padding: 0.7rem; }
   .acto-mas { grid-column: 1; }
+  .acto-pie { padding: 0.6rem 0.7rem 0.7rem; }
   .caratula { padding: 1.4rem 1.1rem 1.2rem; }
   .caratula::before { left: 1.1rem; }
   .caratula h1 { font-size: 1.625rem; }
@@ -407,6 +424,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .doc-caja { margin-top: 0.25rem; }
 .fila-doc { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 .fila-doc .input { flex: 1 1 9rem; width: auto; }
+.descargas { margin: 0.75rem 0 0 1.6rem; max-width: 34rem; }
+.progreso-fino { height: 0.3rem; margin-top: 0.4rem; }
 .trabajando { display: flex; align-items: center; gap: 0.5rem; color: var(--ink-2); margin-top: 0.5rem; }
 .trabajando svg { width: 1.1rem; height: 1.1rem; flex: none; color: var(--accent); }
 .girar { animation: girar 0.9s linear infinite; }
@@ -456,6 +475,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .tabla-click tbody tr.con-novedad td:first-child { box-shadow: none; }
   .tabla tr { position: relative; }
   .tabla .acc { position: absolute; top: 0.5rem; right: 0.5rem; }
+  /* En la lista apilada, cada tiempo dice de qué es */
+  .etq-movil { display: inline; color: var(--ink-3); font-weight: 400; }
+  .celda-escrito .escrito-fecha { display: inline; margin-left: 0.35rem; }
   .cab h1 { font-size: 1.5rem; }
   .buscar { max-width: none; flex-basis: 100%; }
 }

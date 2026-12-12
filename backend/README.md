@@ -78,12 +78,13 @@ Todas, salvo `/sesion` y `/salud`, exigen sesión (cookie `cej_sesion`) y respon
 | GET | `/api/v1/perfil` | Datos del abogado, incluido el documento que pide el CEJ |
 | PATCH | `/api/v1/perfil` | Edita nombre y documento (tipo, número, código de verificación, fechas) |
 | POST | `/api/v1/perfil/clave` | Cambia la contraseña (`{actual, nueva}`) |
-| GET | `/api/v1/expedientes?q&estado&etiqueta&solo_novedades` | Lista los expedientes del abogado: primero los que tienen novedades |
+| GET | `/api/v1/expedientes?q&estado&etiqueta&solo_novedades&sin_escritos&unidad` | Lista los expedientes del abogado: primero los que tienen novedades. Cada uno trae `ultimo_escrito`; con `sin_escritos=N&unidad=dias|meses`, solo los consultados sin escritos en ese plazo, del más antiguo al más reciente |
 | POST | `/api/v1/expedientes` | Agrega uno (`{codigo, parte, cliente}`); 409 si ya existe |
 | GET | `/api/v1/expedientes/{id}` | Datos del expediente, sus cuadernos y su historial de consultas |
 | PATCH | `/api/v1/expedientes/{id}` | Edita alias, cliente, etiquetas, urgente |
 | DELETE | `/api/v1/expedientes/{id}` | Deja de seguirlo (borra cuadernos, actos y novedades) |
 | GET | `/api/v1/cuadernos/{id}/actos` | Actos de un cuaderno |
+| GET | `/api/v1/actos/{id}/documento` | Descarga el documento del acto (si se trajo del CEJ) |
 | GET | `/api/v1/novedades?solo_sin_leer` | Novedades del abogado |
 | POST | `/api/v1/novedades/leidas` | Marca leídas (`{ids: [...]}`) |
 | POST | `/api/v1/actualizaciones` | Inicia la actualización (`{ids: [...]}` o `null` = todos los no archivados) |
@@ -93,6 +94,8 @@ Todas, salvo `/sesion` y `/salud`, exigen sesión (cookie `cej_sesion`) y respon
 | DELETE | `/api/v1/actualizaciones/actual` | Cancela |
 | GET | `/api/v1/ext/captcha?id=` | (extensión, con `X-CEJ-Token`) Texto del CAPTCHA (leído por el OCR o escrito por el abogado) |
 | POST | `/api/v1/ext/evento` | (extensión, con `X-CEJ-Token`) CAPTCHA, progreso, verificación, identidad, reporte o error |
+| POST | `/api/v1/ext/documentos/faltantes` | (extensión, con `X-CEJ-Token`) Antes del reporte: qué documentos de actos faltan por descargar |
+| POST | `/api/v1/ext/documentos` | (extensión, con `X-CEJ-Token`) Sube un documento descargado del CEJ (base64) |
 
 ## Pendiente
 - Pantallas de registro y de recuperación de contraseña (hoy: `crear_usuario.py`).

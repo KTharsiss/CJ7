@@ -39,6 +39,7 @@ export interface Expediente {
   etiquetas: string[];
   urgente: boolean;
   ultima_consulta: string | null; // ISO
+  ultimo_escrito: string | null; // AAAA-MM-DD: fecha de ingreso del último escrito, en cualquier cuaderno
   estado_sync: EstadoSync;
   novedades_sin_leer: number;
   cuadernos: number; // cuántos cuadernos tiene en el CEJ (0 si aún no se consultó)
@@ -69,6 +70,8 @@ export interface Acto {
   proveido: string;
   sumilla: string;
   nuevo: boolean; // detectado en la última consulta
+  tiene_documento: boolean; // el CEJ ofrecía un documento y ya se descargó en una consulta
+  documento_nombre: string | null;
 }
 
 export type TipoNovedad =
@@ -115,11 +118,17 @@ export interface ExpedienteDetalle extends Omit<Expediente, "cuadernos"> {
   consultas: Consulta[];
 }
 
+export interface PlazoEscritos {
+  cantidad: number;
+  unidad: "dias" | "meses";
+}
+
 export interface FiltrosExpedientes {
   q?: string;
   estado?: string;
   etiqueta?: string;
   soloNovedades?: boolean;
+  sinEscritos?: PlazoEscritos | null; // sin escritos en este plazo (o ninguno); null = sin filtro
 }
 
 // Actualización en curso: el servidor consulta el CEJ y pide el CAPTCHA al abogado.
@@ -159,6 +168,14 @@ export interface EstadoActualizacion {
   mensaje: string;
   resultados: ResultadoActualizacion[];
   trabajo: TrabajoExtension | null; // lo que la extensión necesita para consultar el expediente en curso
+  documentos?: DescargaDocumentos | null; // mientras se descargan los documentos de los actos del expediente en curso
+}
+
+export interface DescargaDocumentos {
+  total: number; // los que se piden en esta consulta (solo los que faltan)
+  actual: number; // n.º del que se está descargando
+  guardados: number;
+  pendientes: number; // los que no entraron por el límite por consulta: van en la próxima
 }
 
 export interface TrabajoExtension {

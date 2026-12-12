@@ -39,11 +39,17 @@ export const httpApi = {
     if (f.estado) p.set("estado", f.estado);
     if (f.etiqueta) p.set("etiqueta", f.etiqueta);
     if (f.soloNovedades) p.set("solo_novedades", "true");
+    if (f.sinEscritos && f.sinEscritos.cantidad > 0) {
+      p.set("sin_escritos", String(f.sinEscritos.cantidad));
+      p.set("unidad", f.sinEscritos.unidad);
+    }
     const qs = p.toString();
     return http(`/expedientes${qs ? "?" + qs : ""}`);
   },
   expediente: (id: number): Promise<ExpedienteDetalle> => http(`/expedientes/${id}`),
   actosCuaderno: (cuadernoId: number): Promise<Acto[]> => http(`/cuadernos/${cuadernoId}/actos`),
+  // Enlace directo (no fetch): el navegador descarga el archivo con la cookie de sesión.
+  urlDocumento: (a: Acto): string => `/api/v1/actos/${a.id}/documento`,
   editar: (id: number, c: Partial<Pick<Expediente, "alias" | "cliente" | "etiquetas" | "urgente" | "parte_consulta">>): Promise<void> =>
     http(`/expedientes/${id}`, json(c, "PATCH")),
   borrar: (id: number): Promise<void> => http(`/expedientes/${id}`, { method: "DELETE" }),

@@ -76,7 +76,7 @@ def main():
 
         print("== 1) Agregar expediente; CAPTCHA mal la primera vez")
         pg.goto(WEB + "/expedientes"); pg.click("button:has-text('Agregar expediente')")
-        pg.fill("#codigo", "01500-2023-0-1801-JR-CI-05"); pg.fill("#parte", "Torres")
+        pg.fill("#alta-codigo", "01500-2023-0-1801-JR-CI-05"); pg.fill("#alta-parte", "Torres")
         pg.click("button:has-text('Agregar y consultar')"); pg.wait_for_url("**/actualizar")
         captcha(pg, "ZZZZ")
         print("   ", esperar(pg, "no coincidió"))
@@ -133,7 +133,7 @@ def main():
 
         print("== 4) Parte equivocada -> sin resultados")
         pg.goto(WEB + "/expedientes"); pg.click("button:has-text('Agregar expediente')")
-        pg.fill("#codigo", "02200-2024-0-1801-JR-LA-03"); pg.fill("#parte", "GARCIA")
+        pg.fill("#alta-codigo", "02200-2024-0-1801-JR-LA-03"); pg.fill("#alta-parte", "GARCIA")
         pg.click("button:has-text('Agregar y consultar')"); pg.wait_for_url("**/actualizar")
         captcha(pg); esperar(pg, "Actualización terminada")
         print("   resumen:", pg.inner_text(".resumen").replace("\n", " | "))

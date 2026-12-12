@@ -7,6 +7,8 @@ Estructura del reporte, tomada de reportes reales (ver web/scripts/generar_datos
 - Actos: un recuadro `div#pnlSeguimientoN` por acto; N = 1 es el más reciente. Todos vienen en el
   mismo HTML aunque el paginador del navegador oculte las páginas 2 en adelante.
 - Las ventanas «Más detalles» (`myModal-*`) son notificaciones: no se leen.
+- Documento del acto: enlace visible `a.aDescarg` → `documentoD.html?nid=…` (solo vale en la sesión del CEJ).
+  Junto a él hay un enlace oculto con `nid=FALSO`, una trampa para robots: nunca se sigue.
 """
 
 from __future__ import annotations
@@ -88,6 +90,19 @@ def huellas(actos: list[dict]) -> list[str]:
     return res
 
 
+def _url_documento(panel) -> str | None:
+    """Enlace de descarga del acto, si lo tiene. Solo el visible (`a.aDescarg`), nunca el oculto de trampa."""
+    for a in panel.select("a.aDescarg[href]"):
+        href = a["href"].strip()
+        estilo = (a.get("style") or "").replace(" ", "").lower()
+        if "display:none" in estilo or a.get("aria-hidden") == "true":
+            continue
+        m = re.search(r"documentoD\.html\?nid=([\w-]+)$", href)
+        if m and m[1].upper() != "FALSO":
+            return "documentoD.html?nid=" + m[1]   # relativa a /cej/forms/: la resuelve la extensión
+    return None
+
+
 def es_reporte(html: str) -> bool:
     return MARCA_REPORTE in html.upper() and ("pnlSeguimiento" in html or "SEGUIMIENTO DEL EXPEDIENTE" in html.upper())
 
@@ -111,6 +126,10 @@ def parsear_reporte(html: str) -> dict:
             "fojas": _valor(f, "Fojas", "Folios"),
             "proveido": fecha_iso(_valor(f, "Proveido", "Proveído")) or fecha_iso(_valor(f, "Fecha de Ingreso")),
             "sumilla": _valor(f, "Sumilla"),
+            # Cuándo se presentó (escritos): «07/12/2026 16:38». No entra en la huella: un acto ya guardado
+            # no cambia de identidad porque ahora se lea esta fecha.
+            "fecha_ingreso": fecha_iso(_valor(f, "Fecha de Ingreso")),
+            "documento_url": _url_documento(p),
         })
         p.extract()  # para que sus etiquetas no se mezclen con los datos generales
     actos.sort(key=lambda a: a["numero"])

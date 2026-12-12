@@ -19,6 +19,26 @@ export function hace(iso: string | null): string {
   return d === 1 ? "Ayer" : `Hace ${d} días`;
 }
 
+// Tiempo transcurrido desde una fecha (AAAA-MM-DD), en días, meses o años: «Hace 4 meses».
+export function tiempoDesde(iso: string): string {
+  const d = new Date(iso.slice(0, 10) + "T12:00:00");
+  const hoy = new Date();
+  const dias = Math.floor((hoy.getTime() - d.getTime()) / 86_400_000);
+  if (dias < 1) return "Hoy";
+  if (dias === 1) return "Ayer";
+  if (dias < 31) return `Hace ${dias} días`;
+  const meses = mesesEntre(d, hoy);
+  if (meses < 12) return meses <= 1 ? "Hace 1 mes" : `Hace ${meses} meses`;
+  const a = Math.floor(meses / 12), m = meses % 12;
+  return `Hace ${a} ${a === 1 ? "año" : "años"}${m ? ` y ${m} ${m === 1 ? "mes" : "meses"}` : ""}`;
+}
+
+export function mesesEntre(desde: Date, hasta: Date): number {
+  let m = (hasta.getFullYear() - desde.getFullYear()) * 12 + hasta.getMonth() - desde.getMonth();
+  if (hasta.getDate() < desde.getDate()) m--;
+  return Math.max(m, 0);
+}
+
 export const etiquetaSync: Record<EstadoSync, string> = {
   ok: "Al día",
   en_cola: "En cola",
